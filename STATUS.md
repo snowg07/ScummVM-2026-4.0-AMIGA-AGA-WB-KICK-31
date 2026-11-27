@@ -8,6 +8,7 @@
   - the sources drawer in the package is `Source/`, the floppy images are `ScummVM-AGA-<version>[-<set>]-diskN.adf`;
   - three add-on sets renamed: `ScummVM-Europe`, `ScummVM-Misc`, `ScummVM-90s`.
 - Repository: `converter/`, `installer/install.c`, `variants.txt`, `STATUS.md`, `PLAN.md`, `docs/REA-VERIFICATION.md`.
+- **Converter fix (after release aga1):** a game name of 26 characters made the drawer icon `<name>.info` 31 characters long; the HDF writer shortened it to 30, so the icon pointed to a drawer that does not exist ("This drawer cannot be opened" on Workbench). The game drawer name is now at most 25 characters.
 
 ## Progress (2026-11-27, stutter-free audio, Converter, floppy disks)
 - **Audio in a separate process** (`backends/mixer/amigaaga/amigaaga-mixer.cpp`):

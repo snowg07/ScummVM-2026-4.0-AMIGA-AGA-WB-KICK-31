@@ -228,7 +228,9 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 
 	// ---- name and executable
 	std::string name = opt.gameName.empty() ? latin1Text(src->label) : latin1Text(opt.gameName);
-	name = amigaName(name, 26);
+	// 25 characters: the drawer's icon "<name>.info" must fit in the 30 of AmigaDOS,
+	// or it gets shortened and no longer belongs to the drawer
+	name = amigaName(name, 25);
 	res.gameName = name;
 	std::string engine = "scumm";
 	if (other) {
