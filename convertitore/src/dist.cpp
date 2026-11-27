@@ -17,7 +17,7 @@
  *                                   (ScummVM, ScummVM-v7, docs, sources): the
  *                                   archive split into parts (ScummVM-AGA.lha.N
  *                                   on the volume ScummVM-AGA-N), the "Installa"
- *                                   program and a LEGGIMI on disk 1
+ *                                   program and a ReadMe on disk 1
  *   ScummVM-AGA-V-<set>-discoN.adf  one add-on set per other executable of
  *                                   varianti.txt (volumes ScummVM-<set>-N,
  *                                   archive ScummVM-<set>.lha.N): the
@@ -133,8 +133,8 @@ uint64_t writeArchive(const std::string &pkg, const std::string &lhaPath, const 
 	for (const std::string &exe : exes)
 		if (fileExists(joinPath(pkg, exe)) && keep(exe))
 			data(pre + exe + ".info", makeIcon(IconKind::Tool));
-	if (fileExists(joinPath(pkg, "LEGGIMI.txt")) && keep("LEGGIMI.txt"))
-		data(pre + "LEGGIMI.txt.info", makeIcon(IconKind::Project, "SYS:Utilities/MultiView"));
+	if (fileExists(joinPath(pkg, "README-AGA.txt")) && keep("README-AGA.txt"))
+		data(pre + "README-AGA.txt.info", makeIcon(IconKind::Project, "SYS:Utilities/MultiView"));
 	lha.close();
 	return total;
 }
@@ -143,49 +143,49 @@ std::string baseReadme(const std::string &version, int disks, const std::vector<
 	std::string extra;
 	for (const Variant &v : addons)
 		extra += "  " + v.exe + std::string(v.exe.size() < 18 ? 18 - v.exe.size() : 1, ' ') + "ScummVM-AGA-" + version + "-" + v.set + "-ADF.zip\n";
-	return "ScummVM-AGA " + version + " - dischetti di installazione (" + std::to_string(disks) + ")\n"
+	return "ScummVM-AGA " + version + " - installation floppies (" + std::to_string(disks) + ")\n"
 		"=====================================================\n"
 		"\n"
-		"Installazione sul disco rigido dell'Amiga 1200:\n"
+		"Installing on the hard disk of an Amiga 1200:\n"
 		"\n"
-		"1. Avvia il Workbench dal disco rigido.\n"
-		"2. Inserisci il dischetto 1 (ScummVM-AGA-1) e apri l'icona \"Installa\".\n"
-		"3. Scegli il cassetto in cui creare il cassetto \"ScummVM-AGA\"\n"
-		"   (per esempio Work:). Servono circa 9 MB liberi.\n"
-		"4. Quando AmigaDOS chiede il volume ScummVM-AGA-2, ScummVM-AGA-3, ...\n"
-		"   inserisci il dischetto con quel numero.\n"
-		"5. Alla fine l'installatore propone di aggiungere a S:User-Startup\n"
-		"     Assign ScummVM: <cassetto ScummVM-AGA>\n"
-		"   che serve alle icone \"Gioca\" dei giochi preparati con il\n"
-		"   Convertitore ScummVM-AGA (archivi LHA) e ai dischetti aggiuntivi.\n"
-		"   Con i dischi HDF del convertitore non serve.\n"
+		"1. Boot the Workbench from the hard disk.\n"
+		"2. Insert disk 1 (ScummVM-AGA-1) and open the \"Installa\" icon.\n"
+		"3. Choose the drawer in which to create the \"ScummVM-AGA\" drawer\n"
+		"   (for example Work:). About 9 MB of free space are needed.\n"
+		"4. When AmigaDOS asks for the volume ScummVM-AGA-2, ScummVM-AGA-3, ...\n"
+		"   insert the disk with that number.\n"
+		"5. At the end the installer offers to add to S:User-Startup\n"
+		"     Assign ScummVM: <ScummVM-AGA drawer>\n"
+		"   which the \"Gioca\" (Play) icons of the games prepared with the\n"
+		"   ScummVM-AGA Converter (LHA archives) and the add-on floppies need.\n"
+		"   The Converter's HDF disks do not need it.\n"
 		"\n"
-		"Il cassetto ScummVM-AGA contiene ScummVM (giochi SCUMM v0-v6),\n"
-		"ScummVM-v7 (anche Full Throttle e The Dig), LEGGIMI.txt con le\n"
-		"istruzioni complete e i sorgenti (Sorgenti).\n"
+		"The ScummVM-AGA drawer contains ScummVM (SCUMM v0-v6 games),\n"
+		"ScummVM-v7 (also Full Throttle and The Dig), README-AGA.txt with the\n"
+		"complete instructions, and the sources (Sorgenti).\n"
 		"\n"
-		"Gli altri giochi hanno un eseguibile a parte, con i suoi dischetti\n"
-		"aggiuntivi da installare dopo questi (stesso programma Installa):\n" +
+		"The other games have an executable of their own, with add-on floppies\n"
+		"to install after these ones (same Installa program):\n" +
 		extra +
 		"\n"
-		"Requisiti: Amiga AGA con 68020 o superiore, 8 MB di Fast RAM,\n"
-		"Kickstart e Workbench 3.1 o superiori.\n"
+		"Requirements: AGA Amiga with a 68020 or better, 8 MB of Fast RAM,\n"
+		"Kickstart and Workbench 3.1 or later.\n"
 		"\n"
-		"Da Shell, senza finestre:\n"
+		"From the Shell, without windows:\n"
 		"  ScummVM-AGA-1:Installa DEST Work: ASSIGN\n"
 		"\n"
-		"Senza l'installatore: i file ScummVM-AGA.lha.1, .2, ... dei dischetti,\n"
-		"uniti in ordine, sono un normale archivio LHA:\n"
+		"Without the installer: the files ScummVM-AGA.lha.1, .2, ... of the\n"
+		"floppies, joined in order, are an ordinary LHA archive:\n"
 		"  Join ScummVM-AGA-1:ScummVM-AGA.lha.1 ScummVM-AGA-2:ScummVM-AGA.lha.2 ...\n"
 		"       AS Work:ScummVM-AGA.lha\n"
 		"  LhA x Work:ScummVM-AGA.lha Work:\n"
 		"\n"
-		"Le immagini .adf si possono scrivere su dischetti DD da 880 KB con\n"
-		"un Amiga (per esempio ADF-Blitter, DiskMaster, transdisk) o usare\n"
-		"direttamente in un emulatore o con un Gotek.\n"
+		"The .adf images can be written to 880 KB DD floppies with an Amiga\n"
+		"(for example ADF-Blitter, DiskMaster, transdisk) or used directly in\n"
+		"an emulator or with a Gotek.\n"
 		"\n"
-		"ScummVM è software libero (GNU GPL v3 o successiva). Port non\n"
-		"ufficiale, non distribuito né supportato dal team di ScummVM.\n";
+		"ScummVM is free software (GNU GPL v3 or later). Unofficial port, not\n"
+		"distributed or supported by the ScummVM team.\n";
 }
 
 /** Text wrapped at 'width' columns, each line indented by 'indent' spaces. */
@@ -207,35 +207,35 @@ std::string wrap(const std::string &s, size_t width, size_t indent) {
 
 std::string addonReadme(const std::string &version, int disks, const Variant &v, uint64_t unpacked) {
 	const std::string vol = "ScummVM-" + v.set + "-";
-	return "ScummVM-AGA " + version + " - " + v.exe + ": dischetti aggiuntivi (" + std::to_string(disks) + ")\n"
+	return "ScummVM-AGA " + version + " - " + v.exe + ": add-on floppies (" + std::to_string(disks) + ")\n"
 		"=====================================================\n"
 		"\n" +
-		v.exe + " fa girare i giochi di\n" + wrap(v.desc + ".", 72, 2) +
+		v.exe + " runs the games of\n" + wrap(v.desc + ".", 72, 2) +
 		"\n"
-		"Questi dischetti aggiungono " + v.exe + " a ScummVM-AGA, che deve essere\n"
-		"già installato sul disco rigido (dischetti ScummVM-AGA-1, ...).\n"
+		"These floppies add " + v.exe + " to ScummVM-AGA, which must already\n"
+		"be installed on the hard disk (floppies ScummVM-AGA-1, ...).\n"
 		"\n"
-		"1. Avvia il Workbench dal disco rigido.\n"
-		"2. Inserisci il dischetto 1 (" + vol + "1) e apri l'icona \"Installa\".\n"
-		"3. L'installatore trova il cassetto di ScummVM-AGA dall'Assign\n"
-		"   ScummVM: (o te lo chiede) e vi aggiunge " + v.exe + " (" + mb(unpacked) + " MB).\n"
-		"4. Quando AmigaDOS chiede il volume " + vol + "2, ...\n"
-		"   inserisci il dischetto con quel numero.\n"
+		"1. Boot the Workbench from the hard disk.\n"
+		"2. Insert disk 1 (" + vol + "1) and open the \"Installa\" icon.\n"
+		"3. The installer finds the ScummVM-AGA drawer through the Assign\n"
+		"   ScummVM: (or asks for it) and adds " + v.exe + " to it (" + mb(unpacked) + " MB).\n"
+		"4. When AmigaDOS asks for the volume " + vol + "2, ...\n"
+		"   insert the disk with that number.\n"
 		"\n"
-		"Poi " + v.exe + " si avvia dalla sua icona nel cassetto ScummVM-AGA,\n"
-		"oppure dall'icona \"Gioca\" dei giochi preparati dal Convertitore.\n"
+		"Then " + v.exe + " starts from its icon in the ScummVM-AGA drawer,\n"
+		"or from the \"Gioca\" (Play) icon of the games prepared by the Converter.\n"
 		"\n"
-		"Da Shell, senza finestre:\n"
+		"From the Shell, without windows:\n"
 		"  " + vol + "1:Installa DEST ScummVM:\n"
 		"\n"
-		"Senza l'installatore: i file ScummVM-" + v.set + ".lha.1, .2, ... dei\n"
-		"dischetti, uniti in ordine, sono un normale archivio LHA da\n"
-		"scompattare nel cassetto ScummVM-AGA:\n"
+		"Without the installer: the files ScummVM-" + v.set + ".lha.1, .2, ... of\n"
+		"the floppies, joined in order, are an ordinary LHA archive to unpack\n"
+		"into the ScummVM-AGA drawer:\n"
 		"  Join " + vol + "1:ScummVM-" + v.set + ".lha.1 ... AS RAM:x.lha\n"
 		"  LhA x RAM:x.lha ScummVM:\n"
 		"\n"
-		"ScummVM è software libero (GNU GPL v3 o successiva). Port non\n"
-		"ufficiale, non distribuito né supportato dal team di ScummVM.\n";
+		"ScummVM is free software (GNU GPL v3 or later). Unofficial port, not\n"
+		"distributed or supported by the ScummVM team.\n";
 }
 
 struct DiskSet {
@@ -256,8 +256,8 @@ void writeDisks(const DiskSet &ds, const Bytes &archive, uint64_t unpacked, cons
 		img.addData("disk.info", diskIcon);
 		img.addData("Installa", installa);
 		img.addData("Installa.info", makeIcon(IconKind::Tool));
-		img.addData("LEGGIMI", text(readme(disks)));
-		img.addData("LEGGIMI.info", makeIcon(IconKind::Project, "SYS:Utilities/MultiView"));
+		img.addData("ReadMe", text(readme(disks)));
+		img.addData("ReadMe.info", makeIcon(IconKind::Project, "SYS:Utilities/MultiView"));
 		std::string cfg = format("versione=%s\ndischi=%d\nvolume=%s\narchivio=%s\ncartella=%s\nbyte=%llu\n",
 								 version.c_str(), disks, ds.volume.c_str(), ds.archive.c_str(), ds.folder.c_str(),
 								 (unsigned long long)unpacked);

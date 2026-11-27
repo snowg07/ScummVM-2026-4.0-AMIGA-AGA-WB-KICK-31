@@ -1200,7 +1200,7 @@ int main(int argc, char **argv) {
 		if (cfgAddon)
 			ask("%s \xe8 installato in\n%s", "OK", cfgName, dest);
 		else
-			ask("ScummVM-AGA \xe8 installato in\n%s\n\nLeggi LEGGIMI.txt nel cassetto per le istruzioni.", "OK", dest, NULL);
+			ask("ScummVM-AGA \xe8 installato in\n%s\n\nLeggi README-AGA.txt nel cassetto per le istruzioni.", "OK", dest, NULL);
 	}
 
 done:

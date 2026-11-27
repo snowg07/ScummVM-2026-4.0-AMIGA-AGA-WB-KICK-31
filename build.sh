@@ -87,10 +87,8 @@ while read -r dir exe set engines data desc; do
 		cp "$SRC/dists/engine-data/$f" "$DIST/data/"
 	done
 done < <(variants)
-# LEGGIMI in ISO-8859-1 (the Amiga character set)
-if [ -f "$HERE/dist-files/LEGGIMI.txt" ]; then
-	iconv -f UTF-8 -t ISO-8859-1 "$HERE/dist-files/LEGGIMI.txt" > "$DIST/LEGGIMI.txt"
-fi
+# The manual in ISO-8859-1 (the Amiga character set)
+iconv -f UTF-8 -t ISO-8859-1 "$HERE/dist-files/README-AGA.txt" > "$DIST/README-AGA.txt"
 cp "$HERE/tools/ogg2wav.sh" "$DIST/"
 mkdir -p "$DIST/Sorgenti" "$DIST/Sorgenti/convertitore"
 cp -r "$HERE/patches" "$HERE/src" "$HERE/installer" "$HERE/build.sh" "$HERE/toolchain.sh" "$HERE/varianti.txt" "$HERE/README.md" \

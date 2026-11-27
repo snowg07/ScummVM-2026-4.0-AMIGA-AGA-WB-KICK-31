@@ -16,7 +16,7 @@ namespace conv {
 
 /**
  * The ScummVM-AGA package (zip of the ScummVM-AGA folder: ScummVM,
- * ScummVM-v7, data/, LEGGIMI.txt, Sorgenti/, ...) linked into the program
+ * ScummVM-v7, data/, README-AGA.txt, Sorgenti/, ...) linked into the program
  * by payload.S (.incbin), copied onto the HDF disks.
  */
 const uint8_t *payloadData();

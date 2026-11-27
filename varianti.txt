@@ -5,9 +5,9 @@
 # The "base" floppy set holds ScummVM-AGA itself; every other set is an add-on
 # installed into the same drawer.
 # Used by build.sh, by convertitore/tools/gen_gamedb.py and by scummvm-aga-dist.
-aga       ScummVM           base      scumm                                                               -                         LucasArts: SCUMM v0-v6, da Maniac Mansion a Day of the Tentacle e Sam & Max
-v7        ScummVM-v7        base      scumm,scumm_7_8                                                     -                         LucasArts: anche Full Throttle e The Dig
-sierra    ScummVM-Sierra    Sierra    sci,dgds,agi                                                        -                         Sierra: King's Quest, Space Quest, Leisure Suit Larry, Police Quest, Quest for Glory, Laura Bow, EcoQuest e altri (AGI e SCI fino a SCI1.1), Dynamix (Rise of the Dragon, Heart of China, Willy Beamish)
+aga       ScummVM           base      scumm                                                               -                         LucasArts: SCUMM v0-v6, from Maniac Mansion to Day of the Tentacle and Sam & Max
+v7        ScummVM-v7        base      scumm,scumm_7_8                                                     -                         LucasArts: also Full Throttle and The Dig
+sierra    ScummVM-Sierra    Sierra    sci,dgds,agi                                                        -                         Sierra: King's Quest, Space Quest, Leisure Suit Larry, Police Quest, Quest for Glory, Laura Bow, EcoQuest and others (AGI and SCI up to SCI1.1); Dynamix (Rise of the Dragon, Heart of China, Willy Beamish)
 fantasy   ScummVM-Fantasy   Fantasy   kyra,agos,saga,queen                                                kyra.dat,queen.tbl        Westwood: Legend of Kyrandia 1-3; Adventure Soft: Simon the Sorcerer 1-2, Elvira 1-2, Waxworks; Inherit the Earth; Flight of the Amazon Queen
 europa    ScummVM-Europa    Europa    gob,parallaction,cine,teenagent,drascula,cruise                     teenagent.dat,drascula.dat Coktel: Gobliiins, Gobliins 2, Goblins 3, Ween, Bargon Attack; Delphine: Future Wars, Operation Stealth, Cruise for a Corpse; Nippon Safes; Teen Agent; Drascula
 varie     ScummVM-Varie     Varie     chewy,sky,lure,dreamweb,hugo,tucker,voyeur,lab,made,cge2,draci,cge sky.cpt,lure.dat,hugo.dat Beneath a Steel Sky, Lure of the Temptress, DreamWeb, Chewy, Hugo 1-3, Bud Tucker, Voyeur, The Labyrinth of Time, Return to Zork, Rodney's Funscreen, Draci Historie, Soltys, Sfinx

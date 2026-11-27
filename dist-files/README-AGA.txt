@@ -1,0 +1,345 @@
+ScummVM 2026.4.0 for AGA Amigas (AmigaOS 3.x, 68020) - native port
+==================================================================
+
+An UNOFFICIAL port of ScummVM 2026.4.0 to the Amiga 1200 (and A4000/CD32)
+with the AGA chipset, with no graphics card (RTG), no SDL and no AHI: a
+256-color AGA screen, audio sent straight to the Paula chip, input from
+Intuition. It is neither distributed nor supported by the ScummVM team.
+
+Nine executables, each with a group of ScummVM engines (all of them
+together would not fit in 8 MB of Fast RAM):
+
+  ScummVM           LucasArts, SCUMM engine v0-v6, the lightest one.
+                    Maniac Mansion, Zak McKracken, Indiana Jones 3 and 4,
+                    Loom, Monkey Island 1 and 2, Day of the Tentacle,
+                    Sam & Max and fan-made games on the same engines.
+  ScummVM-v7        SCUMM v0-v7: all of the above plus FULL THROTTLE and
+                    THE DIG (SMUSH videos and iMuse digital audio).
+  ScummVM-Sierra    King's Quest 1-6, Space Quest 0-5, Leisure Suit Larry
+                    1-6, Police Quest 1-3, Quest for Glory 1-3, Laura Bow
+                    1-2, EcoQuest 1-2, Conquests of Camelot and Longbow,
+                    Codename: Iceman, Mixed-Up Mother Goose... (AGI and
+                    SCI games up to SCI1.1); Rise of the Dragon, Heart of
+                    China, The Adventures of Willy Beamish (Dynamix).
+  ScummVM-Fantasy   The Legend of Kyrandia 1-3, Simon the Sorcerer 1-2,
+                    Elvira 1-2, Waxworks, Personal Nightmare, Inherit the
+                    Earth, Flight of the Amazon Queen.
+  ScummVM-Europa    Gobliiins, Gobliins 2, Goblins 3, Ween, Bargon Attack,
+                    Fascination, Lost in Time, Inca 2, Geisha (Coktel);
+                    Future Wars, Operation Stealth, Cruise for a Corpse
+                    (Delphine); Nippon Safes; Teen Agent; Drascula.
+  ScummVM-Varie     Beneath a Steel Sky, Lure of the Temptress, DreamWeb,
+                    Chewy, Hugo 1-3, Bud Tucker in Double Trouble, Voyeur,
+                    The Labyrinth of Time (DOS), Return to Zork, The
+                    Manhole, Leather Goddesses of Phobos 2, Draci
+                    Historie, Soltys, Sfinx.
+  ScummVM-Anni90    The Lost Files of Sherlock Holmes: The Case of the
+                    Serrated Scalpel; Amazon: Guardians of Eden, Martian
+                    Memorandum, Noctropolis; Discworld; Duckman.
+  ScummVM-Ringworld Ringworld, Return to Ringworld, Blue Force.
+  ScummVM-MADS      Rex Nebular, Dragonsphere, Return of the Phantom.
+
+The AGA screen used here is 320 pixels wide with 256 colors: games at
+640x480 or in 16-bit color do not run (SCI32 games such as Gabriel Knight
+and Phantasmagoria, The Feeble Files, I Have No Mouth, Discworld 2, Broken
+Sword, The Curse of Monkey Island...). Rebel Assault, the Humongous games,
+Lands of Lore and Eye of the Beholder are not included. The Converter
+recognizes these games and tells you why they cannot run.
+
+You do not need to know which executable to use: the Converter picks it
+by itself and links it to the game's "Gioca" icon ("Gioca" means "Play").
+
+
+REQUIREMENTS
+------------
+- An Amiga with the AGA chipset: A1200, A4000 or CD32 with an expansion.
+- 68020 CPU or better (the 68EC020 of a stock A1200 is fine).
+  No FPU is needed.
+- 8 MB of Fast RAM. The executables take 3.7 to 4.4 MB; with only the
+  2 MB of Chip RAM of a stock A1200 there is not enough room.
+- Kickstart 3.1 or later and Workbench 3.x installed.
+  LIBS: must contain the standard Workbench libraries:
+    mathieeedoubbas.library, mathieeedoubtrans.library,
+    mathieeesingtrans.library
+
+For Full Throttle and The Dig:
+- Full Throttle, minimum: A1200 68020 at 14 MHz with 8 MB of Fast RAM. The
+  game starts and is playable, but the videos are very slow (see
+  PERFORMANCE);
+- The Dig: with 8 MB of Fast RAM the demo stops for lack of memory after
+  the opening video: its music is a single 2.4 MB resource, loaded into
+  memory all at once. The full game reads music and voices in pieces from
+  the .BUN files (not tested with 8 MB);
+- recommended for both: a 68030 (or better) accelerator with at least
+  16 MB.
+
+
+INSTALLATION
+------------
+From floppies (ScummVM-AGA-2026.4.0-ADF.zip, 5 floppies of 880 KB): boot
+Workbench from the hard disk, insert floppy 1 and open the "Installa"
+icon. Choose the drawer in which to create ScummVM-AGA and insert the
+other floppies when AmigaDOS asks for them. At the end the installer can
+add "Assign ScummVM: <drawer>" to S:User-Startup; this is needed by the
+"Gioca" icons of the games prepared with the Converter (see below).
+These floppies contain ScummVM and ScummVM-v7.
+
+The other executables have their own add-on floppies, to be installed
+after the base ones, and only if you need them:
+  ScummVM-AGA-2026.4.0-Sierra-ADF.zip      ScummVM-Sierra     (3 floppies)
+  ScummVM-AGA-2026.4.0-Fantasy-ADF.zip     ScummVM-Fantasy    (5 floppies)
+  ScummVM-AGA-2026.4.0-Europa-ADF.zip      ScummVM-Europa     (3 floppies)
+  ScummVM-AGA-2026.4.0-Varie-ADF.zip       ScummVM-Varie      (3 floppies)
+  ScummVM-AGA-2026.4.0-Anni90-ADF.zip      ScummVM-Anni90     (3 floppies)
+  ScummVM-AGA-2026.4.0-Ringworld-ADF.zip   ScummVM-Ringworld  (3 floppies)
+  ScummVM-AGA-2026.4.0-MADS-ADF.zip        ScummVM-MADS       (3 floppies)
+Same procedure: floppy 1, "Installa" icon. The installer finds the
+ScummVM-AGA drawer through the ScummVM: assign (or asks you for it) and
+adds the executable there, with its files in the data/ drawer.
+
+From the LHA archive: extract ScummVM-AGA-2026.4.0.lha wherever you
+like, for example to Work: (lha x ScummVM-AGA-2026.4.0.lha Work:). The
+archive contains all the executables.
+
+ScummVM needs nothing else: it runs from the drawer it is in, even from
+CompactFlash, from another disk or (under emulation) from an HDF file.
+
+STARTING
+--------
+The easiest way is the Converter (see below). By hand: copy the files of
+each game into a drawer of its own, for example Work:Giochi/DOTT/
+(TENTACLE.000, TENTACLE.001, MONSTER.SOU, ...) and use the executable of
+its group (see the table at the beginning). For Full Throttle and The Dig
+use ScummVM-v7.
+Some engines read a file from the data/ drawer of ScummVM-AGA (sky.cpt,
+queen.tbl, kyra.dat, lure.dat, drascula.dat, teenagent.dat, hugo.dat,
+access.dat): the installer of the add-on floppies puts them there.
+
+From Workbench:
+- double-click ScummVM: it opens the launcher;
+- to start a game straight away: select the game's drawer, hold down
+  Shift and double-click the ScummVM icon; or create a project icon in
+  the game's drawer with ScummVM as its default tool (this is the "Gioca"
+  icon that the Converter creates).
+
+From the Shell:
+     cd Work:ScummVM-AGA
+     ScummVM                                  (opens the launcher)
+     ScummVM --path=Work:Giochi/DOTT --auto-detect   (starts the game now)
+The program manages its stack by itself: the Stack command is not needed.
+From the Shell you can also quit by pressing Ctrl-C.
+
+Configuration and saved games are kept in the program's drawer:
+  PROGDIR:scummvm.ini and PROGDIR:saves/
+All the executables share the same configuration and saved games: the
+launcher of each one also shows the games of the others, which, however,
+only start with their own executable.
+
+
+CONVERTER (WINDOWS)
+-------------------
+ScummVM-AGA-Converter.exe (the Converter) prepares games on a Windows PC:
+drag into its window the ZIP (or the folder) with the game's files, just
+as you bought or downloaded it. The program:
+- recognizes the game (about 3300 versions, from the ScummVM tables) and
+  picks the right executable;
+- creates <game>.lha, the game's drawer with the "Gioca" icon, to be
+  extracted on the Amiga (it needs ScummVM-AGA installed with that
+  executable, and the ScummVM: assign), and/or <game>.hdf, a hard disk
+  for WinUAE or Amiga Forever with the executable already inside;
+- converts .ogg/.mp3/.flac tracks to WAV for Paula, rebuilds the audio
+  of SCUMM games and of Flight of the Amazon Queen CD (including the free
+  Italian version) that was compressed with ScummVM Tools, and extracts
+  the classic games from the Remastered editions;
+- refuses the games that cannot run, and says why.
+For Drascula with music: put the game's files and the audio/ folder from
+drascula-audio-2.0.zip in the same folder.
+
+
+FULL THROTTLE AND THE DIG: REQUIRED FILES
+-----------------------------------------
+Copy the game's folder from the CD as it is, with its subfolders:
+- Full Throttle: FT.LA0, FT.LA1, MONSTER.SOU, DATA/, VIDEO/
+- The Dig:       DIG.LA0, DIG.LA1, DIGMUSIC.BUN, DIGVOICE.BUN, VIDEO/
+Do not use audio files compressed with the ScummVM tools (.SOG, .SO3,
+.SOF, compressed BUN): the 68020 cannot decode them.
+The .BUN files are large and are read continuously: keep them on a fast
+disk (preferably with PFS3).
+
+Memory: for Full Throttle and The Dig, ScummVM-v7 uses a quarter of the
+memory free at startup as a resource cache (from 600 KB to 6 MB).
+You can change it in scummvm.ini, section [scummvm]:
+  amiga_resource_cache=1024      (value in KB)
+A larger cache avoids reloading from disk; a smaller one leaves more
+memory for everything else.
+
+Audio: Paula is fed by a separate process ("ScummVM audio", priority 5),
+which runs even while the game is busy drawing: no more stuttering in
+heavy scenes. The buffer is 2048 samples (about 190 ms); in scummvm.ini,
+section [scummvm]:
+  audio_buffer_size=4096       (longer buffer, more latency)
+  amiga_audio_task=false       (old method, without the separate process)
+
+The digital audio of Full Throttle and The Dig is mixed at 11025 Hz, the
+rate at which Paula plays in this version (the original files are at
+22050 Hz). On a 68030 or better you can go back to the original rate in
+scummvm.ini, section [scummvm]:
+  dimuse_sample_rate=22050
+
+
+AUDIO TRACKS .ogg/.mp3/.flac
+----------------------------
+Some games, especially fan-made ones, have their music in compressed
+files (track01.ogg, ...). A 68020 without an FPU cannot decode them in
+real time, so this version only reads uncompressed WAV files.
+
+Convert them once and for all on a PC with the included ogg2wav.sh script
+(requires ffmpeg):
+    ./ogg2wav.sh game_folder
+The script creates track01.wav, track02.wav, ... in 8-bit mono at
+11025 Hz, the lightest format for Paula. Copy the .wav files into the
+game's drawer on the Amiga; the .ogg files are no longer needed.
+
+
+MUSIC
+-----
+Emulating the AdLib FM chip is too heavy for a 68020 at 14 MHz: the
+AdLib/MIDI music of PC games is disabled. Instead, each engine uses the
+lightest device that can still play the game's music:
+- Amiga versions (Simon, Elvira, Future Wars, Operation Stealth, Nippon
+  Safes, Flight of the Amazon Queen, Gobliiins, ITE, the Sierra and
+  LucasArts games for Amiga, ...): their original Paula music;
+- Sierra AGI and SCI games for PC: the PCjr/Tandy music and sound effects
+  (3 square-wave voices), as on those machines;
+- Kyrandia 1 and 2 and the MADS games for PC: the PC speaker;
+- all games: digital voices and effects, WAV tracks, and the digital
+  (iMuse) music of Full Throttle and The Dig.
+PC games with AdLib or MIDI music only (Beneath a Steel Sky, Lure, Flight
+of the Amazon Queen for PC, Sherlock Holmes, Ringworld, ...) are left
+without music, but keep their voices and effects.
+
+This choice applies only if you have not set a music device in the
+game's options or in the global options. To turn it off, in scummvm.ini,
+section [scummvm]:
+  amiga_music_defaults=false
+With a 68030/040/060 you can try setting "adlib" as the music device in
+the options.
+
+
+KEYS
+----
+  Ctrl+F5   ScummVM menu (load, save, options, quit). Opening it for the
+            first time takes about 25 seconds on a 68020 at 14 MHz.
+  F5        the game's own menu, for games that have one.
+  Esc       skips scenes and videos.
+  Ctrl-C    (from the Shell) closes ScummVM.
+
+
+PERFORMANCE
+-----------
+Measured under cycle-exact emulation (FS-UAE) on an A1200 68020 at 14 MHz
+with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
+- Normal scenes: about 15-20 updates per second.
+- Scenes that redraw the whole screen on every frame: 3-4 frames per
+  second (the chunky-to-planar conversion of 320x200 pixels takes about
+  100 ms on a 68020 at 14 MHz).
+- Starting a game: about 8 seconds.
+- Full Throttle and The Dig videos (official demos): the 68020 at 14 MHz
+  decodes about 5 frames per second out of the 10-15 intended and shows
+  about one per second. So the videos play slowed down and jerky (the
+  audio, however, does not break up). Press Esc to skip them.
+  Subtitles are drawn only on the frames that are shown.
+  The video decoder (codec37) is written in 68020 assembly and the
+  digital audio is mixed at 11025 Hz: compared with the previous version
+  the videos are about 30% faster.
+- With a 68030 at 50 MHz (about 4 times a 68020 at 14 MHz) the videos
+  should run at full speed: this is an estimate, it could not be
+  measured reliably under emulation.
+- A fast filesystem (PFS3) shortens loading times.
+
+
+TECHNICAL NOTES
+---------------
+- Kickstart 3.1 has a bug in the mathieeesingbas.library in ROM: on
+  Amigas without an FPU, single-precision multiplication and division
+  crash the system (guru 8000000B). ScummVM AGA fixes this by itself at
+  startup and restores everything on exit.
+- If the system was booted without SetPatch, ScummVM enables AGA mode
+  anyway (SetChipRev).
+- The large audio buffers are kept in Chip RAM, to leave the Fast RAM
+  for graphics and videos.
+- If memory runs out, ScummVM stops with a message, stops the audio,
+  closes the screen and gives all the memory back to the system.
+  With 8 MB of Fast RAM the demo of The Dig stops this way after the
+  opening video (2.4 MB of music in a single resource).
+- Diagnostics:
+    ScummVM --debuglevel=1 ...   writes the log to PROGDIR:scummvm.log
+    ScummVM --debuglevel=4 ...   adds the profiler (PROGDIR:profile.bin)
+
+
+STATUS
+------
+Tested under emulation (FS-UAE, A1200 68020 at 14 MHz, AGA, 8 MB Fast,
+Kickstart 3.1), with the Converter's HDF disks and the free games or
+demos distributed by scummvm.org. "Sound" means that Paula played
+something within the first two and a half minutes.
+
+  ScummVM        Day of the Tentacle: game, music and voices.
+  ScummVM-v7     Full Throttle (demo): videos, iMuse audio.
+  ScummVM-Sierra Sierra AGI demos (Police Quest...): PCjr sound;
+                 King's Quest IV SCI, EcoQuest: PCjr sound;
+                 The Adventures of Willy Beamish: starts (AdLib music).
+  ScummVM-Fantasy Simon the Sorcerer (Amiga): music; (DOS) starts;
+                 Elvira (Amiga): music; Flight of the Amazon Queen
+                 (Amiga): sound; (DOS floppies): starts; free Italian
+                 CD version: starts with Italian subtitles (speech
+                 rebuilt by the Converter); Inherit the Earth (Amiga
+                 AGA): graphics; The Legend of Kyrandia: starts.
+  ScummVM-Europa Future Wars and Operation Stealth (Amiga): music;
+                 Gobliiins (Amiga and DOS): sound; Nippon Safes (Amiga
+                 and DOS): starts, language menu including Italian;
+                 Teen Agent: sound; Drascula with the audio tracks: music.
+  ScummVM-Varie  Beneath a Steel Sky, Lure of the Temptress: start
+                 (AdLib music); DreamWeb, Hugo, Bud Tucker, Soltys,
+                 Return to Zork, Voyeur: sound; Sfinx: starts.
+  ScummVM-Anni90 Sherlock Holmes: Serrated Scalpel, Amazon, Discworld:
+                 start (AdLib/MIDI music); Duckman: sound.
+  ScummVM-Ringworld Ringworld: starts.
+  ScummVM-MADS   Rex Nebular: starts, with the PC speaker.
+
+These do not work even in ScummVM for PC: the Blue Force demo (it looks
+for BLUE.RLB), the Chewy demo and one of the Inherit the Earth demos (the
+Converter or ScummVM tells you so). The Amiga demo of DreamWeb quits
+immediately.
+
+With 8 MB, the large games (Kyrandia 3, Simon the Sorcerer 2, the SCI1.1
+games on CD) might not have enough memory: not tested.
+
+Testing on real hardware still has to be done: please report any
+problems, attaching PROGDIR:scummvm.log (start with --debuglevel=1).
+
+
+LICENSE AND SOURCES
+-------------------
+ScummVM is copyrighted by its developers (see COPYRIGHT and AUTHORS) and
+is free software distributed under the GNU GPL version 3 or later (see
+COPYING). This port is distributed under the same license too; the
+changes and the new files are copyright 2026 Danny Ghost. In Sorgenti/,
+NOTICE.md lists the changes to ScummVM and the licenses of the
+third-party components.
+
+The corresponding sources are included in the Sorgenti/ folder:
+- patches/ : changes to the ScummVM 2026.4.0 code;
+- src/     : the AmigaOS 3 AGA backend;
+- installer/ : Installa, the installer program on the floppies;
+- varianti.txt : the executables, their engines and their floppies;
+- convertitore/ : the Converter, with the Windows user interface and the
+  audio decoding libraries (third_party/);
+- build.sh and toolchain.sh : rebuild these executables starting from the
+  official ScummVM 2026.4.0 sources:
+  https://downloads.scummvm.org/frs/scummvm/2026.4.0/scummvm-2026.4.0.zip
+  SHA-256 575fef37a3358c09c7a54d6a585de51bc306ede7232bdf7139911f1a2a7c99ad
+  (the same sources are at tag v2026.4.0 of github.com/scummvm/scummvm).
+
+The games, Kickstart and Workbench are not included: they are protected
+by copyright and you need your own original copies.

@@ -1,224 +1,224 @@
-# Stato del lavoro: ripartire da qui
+# Work status: resume from here
 
-## Avanzamento (2026-11-27, audio senza scatti, convertitore, dischetti)
-- **Audio in un processo separato** (`backends/mixer/amigaaga/amigaaga-mixer.cpp`):
-  - processo DOS "ScummVM audio" (priorità 5, stack 32 KB) che attende il segnale di `audio.device` e chiama `refill()`; comandi Sospendi/Riprendi/Esci con conferma; se non parte, resta il polling;
-  - buffer da 2048 campioni (`audio_buffer_size`, prima 4096), `amiga_audio_task=false` per il vecchio metodo;
-  - dlmalloc con `USE_LOCKS 2` (lock = `SignalSemaphore`), lista dei buffer "lenti" sotto semaforo, log scritto solo dal task principale;
-  - **risultati:** 0 underrun in The Black Hole, FT e Dig (prima 69–75 in 240 s con The Black Hole). A/B in parallelo sotto lo stesso carico (2 nuove + 2 vecchie): filmato FT 174/181 s contro 183/171 s, quindi stessa velocità; underrun 0 contro 10.
-- **Blocchi di qualche secondo in emulazione:** il watchdog (build di prova, rimosso) ha mostrato il task principale fermo su `SIGF_DOS` (pacchetto DOS) durante un forte I/O dell'host; la release precedente ha gli stessi blocchi negli stessi momenti (3,3–3,7 s). Dipendono dal disco emulato (cartella dell'host), non dal codice.
-- **Caccia ai blocchi (`fsuae/hunt.sh`, fuori dal repository):** con `console_debugger` di FS-UAE, se il log si ferma per 40 s entra nel debugger (`Tt`: task e SP, `r`, dump degli stack) e lascia l'emulatore aperto. Risultato (6 turni previsti, 2 blocchi veri al secondo turno, in due emulatori nello stesso secondo, mentre partiva un quinto emulatore):
-  - task principale fermo dentro dos.library: `Seek()` su `FT.000` in un caso, `Open()` del log nell'altro (stack mappato sui simboli);
-  - `SigWait` 0x100 (`SIGF_DOS`), segnale non ricevuto, porta del processo vuota: la risposta non è mai arrivata, nessuno l'ha "rubata";
-  - handler DH0 senza pacchetti in coda, in attesa del segnale 0x2000 (completamento dal lato host di FS-UAE); ripreso con `g`, resta fermo.
-  - Conclusione: FS-UAE perde il completamento di un pacchetto del filesystem "cartella dell'host" sotto forte carico dell'host. Non dipende da ScummVM e su un Amiga vero (o con un HDF) non c'è questo percorso. Per le prove lunghe conviene un HDF invece di una cartella.
-- **Eccezioni C++ non gestite** (in pratica `std::bad_alloc`; ScummVM è compilato con `-fno-exceptions`, ma `operator new` di libstdc++ lancia comunque): il default `abort()` saltava la exit list e lasciava il processo audio vivo nel codice scaricato, lo schermo aperto e circa 6 MB persi. Ora `std::set_terminate()` passa da `fatalError()`: audio fermato, schermo chiuso, requester "memoria insufficiente", `exit()`. Verificato: dopo l'uscita `avail` mostra 135 KB in uso su 8 MB.
-- **Demo di The Dig con 8 MB:** dopo il filmato iniziale chiede 2,4 MB contigui con circa 770 KB liberi e si ferma, anche con la release precedente. Backtrace (log con `--debuglevel=1` quando fallisce un'allocazione oltre 1 MB): `IMuseDigital::diMUSEProcessStreams` → `waveQueryStream` → `loadResource(rtSound)` → `readSoundResource` → `createResource`: la musica della demo è un'unica risorsa `SOUN` da 2,4 MB in `DIG.LA1`, caricata intera. Il gioco completo legge musica e voci dai `.BUN` a blocchi (altro percorso). Soluzione possibile: leggere a pezzi anche queste risorse nel percorso "early" di iMuse.
-- **Sottotitoli SMUSH differiti:** `handleTextResource` memorizza il testo (`_deferredTexts`) se il frame è ancora nel buffer del codec; `ensureDst()` lo disegna dopo la copia; i testi dei frame saltati si scartano. Prova: `test/make_tres_san.py` (chunk `TRES` sintetici nella demo di The Dig) e `test/make_nut_font.py` (font NUT 5×7: la demo non ha font e quelli della demo DOS di FT sono in un formato più vecchio, che ScummVM non carica).
-- **Avvio da Workbench:** con un'icona progetto (strumento predefinito ScummVM) o un cassetto passato con Shift + doppio clic: `--path=<cassetto> --auto-detect`. Provato in FS-UAE con WB 3.1: disco HDF del convertitore, icona "Gioca", parte la demo di FT.
-- **Bug dei percorsi lunghi (filesystem AmigaOS 3), trovato provando l'avvio da Workbench:** `Lock((CONST_STRPTR)lockablePath(_path).c_str(), ...)` passava il `c_str()` di una `String` temporanea. Le macro di `<proto/dos.h>` (`LP2`) copiano l'argomento in una variabile locale di una statement expression, quindi il temporaneo veniva distrutto prima della chiamata a dos.library.
-  - Fino a 23 caratteri la stringa sta dentro l'oggetto e sopravvive per caso; oltre sta sullo heap, già liberato: dlmalloc ci scrive i suoi puntatori (primo byte 0) e `Lock()` riceve un nome vuoto, cioè restituisce la directory corrente.
-  - Sintomi: con giochi in cassetti dal percorso lungo (per esempio `Full Throttle demo:Full Throttle demo`) l'elenco di `DATA/` o `VIDEO/` restituiva la radice del disco, quindi "Game data not found" o `icons.nut` non trovato, a caso.
-  - Corretto con variabili locali con nome (4 punti in `amigaos3-fs.cpp`); verificato su HDF FFS e su cartella dell'host, da Shell e da Workbench.
-- **Avvio da Workbench con un cassetto:** si usa l'ultimo argomento (le altre icone selezionate, come un disco, vengono prima); un cassetto passato come genitore + nome viene risolto. Verificato con Shift + doppio clic.
-- **Diagnostica:** con `--debuglevel` un'allocazione oltre 1 MB che fallisce scrive nel log gli indirizzi di ritorno.
-- **Regressione:** `codec37_asm_test` ok, `run_codec47_test.sh` ok (50 frame).
-- **Convertitore** (`convertitore/`, C++17 portabile + Win32):
-  - ZIP (anche zip64) o cartella; riconosce il gioco dal file indice, segnala COMI, Humongous, SAN e BUN compressi;
-  - tracce ogg/mp3/flac → WAV mono 8 bit 11025 Hz (stb_vorbis, dr_mp3, dr_flac, ricampionamento con finestra di Blackman);
-  - `monster.so3/.sog/.sof` di ScummVM Tools → `MONSTER.SOU` originale (VOC 8 bit agli offset originali);
-  - edizioni Remastered (contenitori KAPL di DOTT, MI1/MI2 SE, FT): estrazione dei file classici in streaming;
-  - uscita: archivio LHA (lh5 scritto da noi, intestazioni livello 1 Amiga) e disco HDF FFS senza RDB con ScummVM incluso, icone `.info` scritte da noi;
-  - FFS: i dati dei file ora possono essere spezzati attorno al blocco root (necessario per i dischetti);
-  - finestra Win32 con trascinamento, scelta della cartella, caselle LHA/HDF, barra di avanzamento, registro, conversione in un thread; con due argomenti funziona da riga di comando;
-  - `ScummVM-AGA-Converter.exe` statico (mingw-w64), 5,3 MB con ScummVM-AGA incluso; importa solo DLL di sistema (Vista o successivo).
-  - Wine non parte in questa sandbox (il loader va in crash prima di caricare qualsiasi programma): la finestra non è stata provata, solo compilata; il nucleo è lo stesso provato su Linux.
-- **Dischetti di installazione** (`installer/installa.c`, `convertitore/src/dist.cpp`):
-  - `build.sh` crea `ScummVM-AGA-2026.4.0.lha` con le icone e 5 ADF (volumi `ScummVM-AGA-1`…`5`); i file `ScummVM-AGA.lha.N` uniti sono l'archivio LHA;
-  - "Installa" (15 KB, libnix): requester ASL per il cassetto, lettura in streaming delle parti (AmigaDOS chiede da solo il dischetto successivo), decompressione lh5 con CRC, data dei file, `Assign ScummVM:` in `S:User-Startup` con copia di sicurezza;
-  - verificato: ADF validi per `xdftool`; installazione sotto vamos uguale bit per bit all'estrazione di lhasa; dischetto rovinato rilevato (CRC); `S:User-Startup` aggiornato senza toccare il resto; in FS-UAE con Workbench 3.1, i 5 dischetti in DF1 e cambio disco: 79 file installati, identici all'archivio.
+## Progress (2026-11-27, stutter-free audio, Converter, floppy disks)
+- **Audio in a separate process** (`backends/mixer/amigaaga/amigaaga-mixer.cpp`):
+  - a DOS process "ScummVM audio" (priority 5, 32 KB stack) that waits for the `audio.device` signal and calls `refill()`; Suspend/Resume/Quit commands with acknowledgement; if the process fails to start, polling is still used;
+  - 2048-sample buffer (`audio_buffer_size`, previously 4096), `amiga_audio_task=false` selects the old method;
+  - dlmalloc with `USE_LOCKS 2` (lock = `SignalSemaphore`), the list of "slow" buffers protected by a semaphore, the log written only by the main task;
+  - **results:** 0 underruns in The Black Hole, FT and Dig (previously 69–75 in 240 s with The Black Hole). Parallel A/B test under the same load (2 new + 2 old): FT movie 174/181 s versus 183/171 s, so the same speed; underruns 0 versus 10.
+- **Stalls of a few seconds in emulation:** the watchdog (test build, since removed) showed the main task stuck on `SIGF_DOS` (DOS packet) during heavy host I/O; the previous release has the same stalls at the same moments (3.3–3.7 s). They are caused by the emulated disk (a host folder), not by the code.
+- **Stall hunt (`fsuae/hunt.sh`, outside the repository):** using FS-UAE's `console_debugger`, if the log stops for 40 s the script enters the debugger (`Tt`: tasks and SP, `r`, stack dumps) and leaves the emulator open. Result (6 rounds planned; 2 real stalls in the second round, in two emulators within the same second, while a fifth emulator was starting):
+  - main task stuck inside dos.library: `Seek()` on `FT.000` in one case, `Open()` of the log in the other (stack mapped to symbols);
+  - `SigWait` 0x100 (`SIGF_DOS`), signal not received, process port empty: the reply never arrived, nobody "stole" it;
+  - DH0 handler with no packets queued, waiting for signal 0x2000 (completion from FS-UAE's host side); resumed with `g`, it stays stuck.
+  - Conclusion: FS-UAE loses the completion of a packet of the "host folder" filesystem under heavy host load. It does not depend on ScummVM, and on a real Amiga (or with an HDF) this code path does not exist. For long tests an HDF is preferable to a folder.
+- **Unhandled C++ exceptions** (in practice `std::bad_alloc`; ScummVM is compiled with `-fno-exceptions`, but libstdc++'s `operator new` throws anyway): the default `abort()` skipped the exit list and left the audio process running in unloaded code, the screen open and about 6 MB lost. Now `std::set_terminate()` goes through `fatalError()`: audio stopped, screen closed, an "out of memory" requester, `exit()`. Verified: after exiting, `avail` shows 135 KB in use out of 8 MB.
+- **The Dig demo with 8 MB:** after the opening movie it requests 2.4 MB of contiguous memory with about 770 KB free and stops, with the previous release as well. Backtrace (logged with `--debuglevel=1` when an allocation over 1 MB fails): `IMuseDigital::diMUSEProcessStreams` → `waveQueryStream` → `loadResource(rtSound)` → `readSoundResource` → `createResource`: the demo's music is a single 2.4 MB `SOUN` resource in `DIG.LA1`, loaded in full. The full game reads music and voices from the `.BUN` files in blocks (a different code path). Possible solution: read these resources in chunks too in iMuse's "early" path.
+- **Deferred SMUSH subtitles:** `handleTextResource` stores the text (`_deferredTexts`) if the frame is still in the codec buffer; `ensureDst()` draws it after the copy; texts for skipped frames are discarded. Test: `test/make_tres_san.py` (synthetic `TRES` chunks in The Dig demo) and `test/make_nut_font.py` (5×7 NUT font: the demo has no fonts, and those of the FT DOS demo are in an older format that ScummVM does not load).
+- **Starting from Workbench:** with a project icon (default tool ScummVM) or a drawer passed with Shift + double-click: `--path=<drawer> --auto-detect`. Tested in FS-UAE with WB 3.1: HDF disk made by the Converter, "Gioca" icon, the FT demo starts.
+- **Long-path bug (AmigaOS 3 filesystem), found while testing Workbench startup:** `Lock((CONST_STRPTR)lockablePath(_path).c_str(), ...)` passed the `c_str()` of a temporary `String`. The `<proto/dos.h>` macros (`LP2`) copy the argument into a local variable of a statement expression, so the temporary was destroyed before the call into dos.library.
+  - Up to 23 characters the string is stored inside the object and survives by chance; beyond that it lives on the heap, already freed: dlmalloc writes its pointers there (first byte 0) and `Lock()` receives an empty name, so it returns the current directory.
+  - Symptoms: with games in drawers with long paths (for example `Full Throttle demo:Full Throttle demo`), listing `DATA/` or `VIDEO/` returned the root of the disk, hence "Game data not found" or `icons.nut` not found, at random.
+  - Fixed with named local variables (4 places in `amigaos3-fs.cpp`); verified on an FFS HDF and on a host folder, from Shell and from Workbench.
+- **Starting from Workbench with a drawer:** the last argument is used (the other selected icons, such as a disk, come first); a drawer passed as parent + name is resolved. Verified with Shift + double-click.
+- **Diagnostics:** with `--debuglevel`, a failed allocation over 1 MB writes the return addresses to the log.
+- **Regression tests:** `codec37_asm_test` OK, `run_codec47_test.sh` OK (50 frames).
+- **Converter** (`convertitore/`, portable C++17 + Win32):
+  - ZIP (including zip64) or folder; recognizes the game from the index file, flags COMI, Humongous, and compressed SAN and BUN files;
+  - ogg/mp3/flac tracks → 8-bit mono WAV at 11025 Hz (stb_vorbis, dr_mp3, dr_flac, resampling with a Blackman window);
+  - ScummVM Tools' `monster.so3/.sog/.sof` → original `MONSTER.SOU` (8-bit VOC at the original offsets);
+  - Remastered editions (KAPL containers of DOTT, MI1/MI2 SE, FT): streaming extraction of the classic files;
+  - output: LHA archive (our own lh5 implementation, Amiga level-1 headers) and an FFS HDF disk without RDB with ScummVM included; `.info` icons written by our own code;
+  - FFS: file data can now be split around the root block (needed for floppy disks);
+  - Win32 window with drag and drop, folder selection, LHA/HDF checkboxes, progress bar, log, conversion in a separate thread; with two arguments it works from the command line;
+  - static `ScummVM-AGA-Converter.exe` (mingw-w64), 5.3 MB with ScummVM-AGA included; imports only system DLLs (Vista or later).
+  - Wine does not run in the build environment (the loader crashes before loading any program): the window has not been tested, only compiled; the core is the same one tested on Linux.
+- **Installation floppy disks** (`installer/installa.c`, `convertitore/src/dist.cpp`):
+  - `build.sh` creates `ScummVM-AGA-2026.4.0.lha` with the icons and 5 ADFs (volumes `ScummVM-AGA-1`…`5`); the `ScummVM-AGA.lha.N` files joined together form the LHA archive;
+  - "Installa" (15 KB, libnix): ASL requester for the drawer, streaming read of the parts (AmigaDOS asks for the next disk by itself), lh5 decompression with CRC, file dates, `Assign ScummVM:` in `S:User-Startup` with a backup copy;
+  - verified: ADFs valid according to `xdftool`; installation under vamos bit-identical to extraction with lhasa; damaged disk detected (CRC); `S:User-Startup` updated without touching the rest; in FS-UAE with Workbench 3.1, the 5 disks in DF1 with disk swapping: 79 files installed, identical to the archive.
 
-## Avanzamento (2026-11-27, filmati più veloci)
-- **Audio iMuse a 11025 Hz anche nel percorso "early"** (Full Throttle e demo di The Dig), come richiesto:
-  - dispatch "a qualsiasi frequenza" (`dispatchProcessDispatchesAnyRate`): conti in frame di uscita, conversione per ogni blocco sorgente;
-  - mixer: decimazione 2:1 dei suoni a 22050 Hz (media dei due byte, poi una sola lettura della tabella lineare del volume);
-  - SMUSH: i dati SAUD restano a 22050 Hz, ducking della voce con i tempi originali;
-  - default `dimuse_sample_rate=11025` sull'Amiga, `22050` per tornare all'originale;
-  - verifica: dump dell'uscita di Paula (build di prova) a 22050 e a 11025 Hz, spettri uguali fino a 3,2 kHz e stessa durata (215 s), quindi tono e tempi corretti.
-- **Bug corretto:** i filmati della demo di The Dig erano muti (buffer SAUD allocati solo per `GID_FT`); ora si usa `isFTSoundEngine()`.
-- **Codec37 in assembly 68020** (`src/engines/scumm/smush/codec37m68k.S`), modi 3 e 4 con e senza FD/FE:
-  - la demo di FT usa il modo 3, la demo di The Dig il modo 4 (anche The Dig demo usa codec37, non codec47);
-  - verificato bit per bit: `test/codec37_asm_test.cpp` sotto vamos (52 casi casuali, le mutazioni volute vengono rilevate) e, nel gioco, confronto C/asm su 200 frame reali.
-- **Copia del fotogramma "lazy":** il frame resta nel buffer del codec (`_frameSrc`, `ensureDst()`), copiato solo se qualcosa ci disegna sopra. Circa +10% di frame decodificati.
-- **Codec47** (The Dig completo): riempimenti a long, tabelle dei glifi in ordine nativo; verificato con `test/run_codec47_test.sh` (due compilazioni dello stesso file, flussi sintetici; mancano i `.san` del gioco completo).
-- **Routine m68k del port Atari:** attivata `USE_M68K_GFX_ASM` (composizione del testo, da 3,3% a 2,3%).
-  - `USE_M68K_COSTUME_ASM` provata e lasciata spenta: con The Black Hole i costumi costano il 6,1% sia in C (-O2) sia in asm.
-  - Nei file oggetto hunk le costanti locali dell'assembler diventavano simboli globali in conflitto: `ASFLAGS += -Wa,--strip-local-absolute`.
-- **Canali di debug** (`common/debug.cpp`): `isDebugChannelEnabled()` esce subito se nessun canale è mai stato attivato. SCUMM la chiama a ogni `readVar`/`writeVar` e costava circa il 4,6% nei giochi v6 (due ricerche in una HashMap).
-- **Mixer:** conversione mono con una moltiplicazione 16×16 per campione invece di due a 32 bit; buffer di Paula scritto a long.
-- **Misure** (FS-UAE cycle-exact, A1200 68020 a 14 MHz, 8 MB, KS 3.1 + WB 3.1):
-  - demo FT (`DEMO-PTA.SAN`, 909 frame, 10 fps nominali): da circa 3,8 a 5,4 fps decodificati (909 frame in 169,7 s); con il solo audio a 11025 Hz +1%, con la copia lazy circa +15%, il resto dall'asm;
-  - demo The Dig (`DEMOFRNT.SAN`, 985 frame, 15 fps nominali, codec37 modo 4): 5,4 fps con l'audio (985 frame in 181,9 s); 4,5 con il codec in C, 4,6 prima ma senza audio;
-  - nota: con più emulatori e build in parallelo l'I/O del disco emulato (directory dell'host) rallenta un po' in tempo emulato; i confronti sono fatti a parità di carico.
-  - The Black Hole (v6): conversione audio dal 6,5% al 3%; gli underrun audio a parità di tempo emulato sono quelli della versione precedente (69 contro 75 a 240 s, nelle scene che ridisegnano molto).
-  - Gli underrun dipendono anche dall'I/O del disco emulato, che col carico dell'host cambia in tempo emulato: vanno confrontati sullo stesso intervallo e senza altri processi.
-  - `opcheck` pulito per i due eseguibili.
-  - Profilo FT ora: codec37 asm 14%, mixer iMuse 9%, c2p 7%, `memcpy` 7%, `copyRectToScreen` 7%, conversione audio di ScummVM 6%, buffer Paula 5%.
-- **`tools/opcheck.py`:** riconosce anche le tabelle di puntatori al codice (anche dentro tabelle di struct, come in `Graphics::getFastBlitFunc()`), che nella nuova build davano due falsi positivi; il test con un eseguibile compilato per FPU segnala ancora le istruzioni FPU vere.
-- **Pacchetto:** `dist/ScummVM-AGA-2026.4.0.lha` rigenerato da zero con `build.sh` (SHA-256 `984a63a4…21ef49`, 3,9 MB) e provato in emulazione: demo FT 909 frame in 171,1 s, demo The Dig 985 frame in 181,3 s, The Black Hole con `ScummVM` (attori e testi corretti).
-- **Possibili passi successivi:**
-  - sottotitoli dei filmati disegnati solo sui frame mostrati (oggi forzano la copia del frame);
-  - buffer audio più lungo per le scene v6 che ridisegnano molto (update fino a 470 ms, il buffer è di 370 ms);
-  - codec47 in asm, quando ci saranno i `.san` del Dig completo per verificarlo;
-  - test su hardware reale.
+## Progress (2026-11-27, faster movies)
+- **iMuse audio at 11025 Hz in the "early" path too** (Full Throttle and The Dig demo), as requested:
+  - "any rate" dispatch (`dispatchProcessDispatchesAnyRate`): counts in output frames, conversion for each source block;
+  - mixer: 2:1 decimation of 22050 Hz sounds (average of the two bytes, then a single lookup in the linear volume table);
+  - SMUSH: SAUD data stays at 22050 Hz, voice ducking with the original timing;
+  - default `dimuse_sample_rate=11025` on the Amiga, `22050` to return to the original;
+  - verification: dump of Paula's output (test build) at 22050 and at 11025 Hz, identical spectra up to 3.2 kHz and the same duration (215 s), so pitch and timing are correct.
+- **Bug fixed:** The Dig demo's movies were silent (SAUD buffers allocated only for `GID_FT`); `isFTSoundEngine()` is now used.
+- **Codec37 in 68020 assembly** (`src/engines/scumm/smush/codec37m68k.S`), modes 3 and 4 with and without FD/FE:
+  - the FT demo uses mode 3, The Dig demo mode 4 (The Dig demo also uses codec37, not codec47);
+  - verified bit for bit: `test/codec37_asm_test.cpp` under vamos (52 random cases; deliberate mutations are detected) and, in the game, a C/asm comparison over 200 real frames.
+- **"Lazy" frame copy:** the frame stays in the codec buffer (`_frameSrc`, `ensureDst()`) and is copied only if something draws over it. About +10% decoded frames.
+- **Codec47** (full The Dig): long-word fills, glyph tables in native order; verified with `test/run_codec47_test.sh` (two builds of the same file, synthetic streams; the full game's `.san` files are not available).
+- **m68k routines from the Atari port:** enabled `USE_M68K_GFX_ASM` (text compositing, from 3.3% to 2.3%).
+  - `USE_M68K_COSTUME_ASM` tried and left disabled: with The Black Hole, costumes cost 6.1% both in C (-O2) and in asm.
+  - In hunk object files the assembler's local constants became conflicting global symbols: `ASFLAGS += -Wa,--strip-local-absolute`.
+- **Debug channels** (`common/debug.cpp`): `isDebugChannelEnabled()` returns immediately if no channel has ever been enabled. SCUMM calls it on every `readVar`/`writeVar`, and it cost about 4.6% in v6 games (two lookups in a HashMap).
+- **Mixer:** mono conversion with one 16×16 multiplication per sample instead of two 32-bit ones; Paula buffer written in long words.
+- **Measurements** (FS-UAE cycle-exact, A1200 68020 at 14 MHz, 8 MB, KS 3.1 + WB 3.1):
+  - FT demo (`DEMO-PTA.SAN`, 909 frames, 10 fps nominal): from about 3.8 to 5.4 fps decoded (909 frames in 169.7 s); the 11025 Hz audio alone gives +1%, the lazy copy about +15%, the rest comes from the asm;
+  - The Dig demo (`DEMOFRNT.SAN`, 985 frames, 15 fps nominal, codec37 mode 4): 5.4 fps with audio (985 frames in 181.9 s); 4.5 with the codec in C, 4.6 before but without audio;
+  - note: with several emulators and builds running in parallel, the I/O of the emulated disk (a host directory) slows down a little in emulated time; comparisons are made under the same load.
+  - The Black Hole (v6): audio conversion from 6.5% to 3%; audio underruns over the same emulated time are the same as in the previous version (69 versus 75 at 240 s, in scenes with heavy redrawing).
+  - Underruns also depend on the I/O of the emulated disk, which varies in emulated time with the host load: they must be compared over the same interval and with no other processes running.
+  - `opcheck` clean for both executables.
+  - Current FT profile: codec37 asm 14%, iMuse mixer 9%, c2p 7%, `memcpy` 7%, `copyRectToScreen` 7%, ScummVM audio conversion 6%, Paula buffer 5%.
+- **`tools/opcheck.py`:** also recognizes tables of code pointers (including inside tables of structs, as in `Graphics::getFastBlitFunc()`), which gave two false positives in the new build; the test with an executable compiled for FPU still flags the real FPU instructions.
+- **Package:** `dist/ScummVM-AGA-2026.4.0.lha` regenerated from scratch with `build.sh` (SHA-256 `984a63a4…21ef49`, 3.9 MB) and tested in emulation: FT demo 909 frames in 171.1 s, The Dig demo 985 frames in 181.3 s, The Black Hole with `ScummVM` (actors and text correct).
+- **Possible next steps:**
+  - movie subtitles drawn only on the frames that are displayed (currently they force the frame copy);
+  - a longer audio buffer for v6 scenes with heavy redrawing (updates of up to 470 ms, the buffer is 370 ms);
+  - codec47 in asm, once the full Dig's `.san` files are available to verify it;
+  - testing on real hardware.
 
-## Avanzamento (2026-11-27, Full Throttle e The Dig)
-- **Nuovo eseguibile `ScummVM-v7`** (SCUMM v0–v7) accanto a `ScummVM` (v0–v6). `build.sh` compila entrambi e mette i sorgenti in `Sorgenti/` nel `.lha` (GPL).
-- **Memoria per A1200 con 8 MB:**
-  - `-Os` con elenco di file caldi a `-O2`: v7 da 5,15 a 3,94 MB;
-  - Rebel Assault escluso (`DISABLE_SCUMM_REBEL`): −0,38 MB;
-  - cache risorse v7 = un quarto della memoria libera (`amiga_resource_cache`);
-  - buffer SAUD solo per FT;
-  - crossfade iMuse dimezzati;
-  - buffer audio grandi in Chip RAM (`amigaSlowAlloc`).
-  - Senza questi interventi FT andava in `std::bad_alloc`.
-- **Velocità:**
-  - c2p differenziale (tile confrontate durante la copia);
-  - `memcpy`/`memset` per 68020: libnix usava `CopyMem`, il 15% nei filmati;
-  - salto dei frame SMUSH corretto e rivisto;
-  - nomi delle funzioni exec nel profiler (`--lvo`).
-- **Misure** (FS-UAE cycle-exact, A1200 68020 a 14 MHz, 8 MB, KS 3.1 + WB 3.1):
-  - demo FT: filmato decodificato a circa 4–4,5 fps su 10, mostrati circa 1 fps, pochi underrun; memoria stabile (circa 0,7 MB Fast e 0,46 MB Chip liberi);
-  - demo The Dig: circa 4,6 fps su 12; memoria stabile;
-  - gioco v6 OK anche con `ScummVM-v7`.
-  - Profilo dei filmati su 020: codec37 23%, audio iMuse 22 kHz + mixer circa 27%, copia del frame 10%.
-  - 030/50: in modalità "fast" del CPU il filmato va a piena velocità (10 fps, nessun salto); la misura cycle-exact del 030 in FS-UAE non è affidabile.
-- **Possibili passi successivi:**
-  - iMuse a 11025 Hz anche nel percorso "early" di FT e della demo Dig: circa −13% di CPU;
-  - codec37/47 in asm 68020;
-  - evitare la copia del frame nel codec.
+## Progress (2026-11-27, Full Throttle and The Dig)
+- **New executable `ScummVM-v7`** (SCUMM v0–v7) alongside `ScummVM` (v0–v6). `build.sh` builds both and puts the sources in `Sorgenti/` in the `.lha` (GPL).
+- **Memory for an A1200 with 8 MB:**
+  - `-Os` with a list of hot files at `-O2`: v7 from 5.15 to 3.94 MB;
+  - Rebel Assault excluded (`DISABLE_SCUMM_REBEL`): −0.38 MB;
+  - v7 resource cache = a quarter of free memory (`amiga_resource_cache`);
+  - SAUD buffers only for FT;
+  - iMuse crossfades halved;
+  - large audio buffers in Chip RAM (`amigaSlowAlloc`).
+  - Without these changes FT ran into `std::bad_alloc`.
+- **Speed:**
+  - differential c2p (tiles compared during the copy);
+  - `memcpy`/`memset` for the 68020: libnix used `CopyMem`, 15% in movies;
+  - SMUSH frame skipping fixed and reworked;
+  - exec function names in the profiler (`--lvo`).
+- **Measurements** (FS-UAE cycle-exact, A1200 68020 at 14 MHz, 8 MB, KS 3.1 + WB 3.1):
+  - FT demo: movie decoded at about 4–4.5 fps out of 10, about 1 fps displayed, few underruns; memory stable (about 0.7 MB Fast and 0.46 MB Chip free);
+  - The Dig demo: about 4.6 fps out of 12; memory stable;
+  - v6 game OK with `ScummVM-v7` too.
+  - Movie profile on the 020: codec37 23%, 22 kHz iMuse audio + mixer about 27%, frame copy 10%.
+  - 030/50: in the CPU's "fast" mode the movie runs at full speed (10 fps, no skipping); FS-UAE's cycle-exact measurement of the 030 is not reliable.
+- **Possible next steps:**
+  - iMuse at 11025 Hz in the "early" path of FT and the Dig demo too: about −13% CPU;
+  - codec37/47 in 68020 asm;
+  - avoid the frame copy in the codec.
 
-## Consegna (2026-11-27)
-- **Pacchetto:** `dist/ScummVM-AGA-2026.4.0.lha` (2,4 MB, SHA-256 `e2c683fc…d2d8`), generato da `build.sh` partendo da zero (zip ufficiale, overlay e patch).
-  - Il pacchetto è stato verificato in emulazione con il gioco.
-- **Verifiche:**
-  - `tools/opcheck.py` è pulito;
-  - REA/Ghidra conferma che i 4 falsi positivi sono dati (`docs/VERIFICA-REA.md`).
-- **Testato in FS-UAE** (KS 3.1 + WB 3.1, A1200 68020 a 14 MHz, 8 MB Fast):
+## Delivery (2026-11-27)
+- **Package:** `dist/ScummVM-AGA-2026.4.0.lha` (2.4 MB, SHA-256 `e2c683fc…d2d8`), generated by `build.sh` from scratch (official zip, overlay and patches).
+  - The package was verified in emulation with the game.
+- **Checks:**
+  - `tools/opcheck.py` is clean;
+  - REA/Ghidra confirms that the 4 false positives are data (`docs/VERIFICA-REA.md`).
+- **Tested in FS-UAE** (KS 3.1 + WB 3.1, A1200 68020 at 14 MHz, 8 MB Fast):
   - launcher;
-  - menu di ScummVM in gioco (Ctrl+F5);
-  - tastiera e clic del mouse;
-  - gioco SCUMM v6 con tracce WAV.
-- **Da fare:**
-  - test su hardware reale;
-  - eventuale ottimizzazione del parsing del tema della GUI (prima apertura del menu circa 25 s);
-  - MIDI esterno via camd (opzionale);
-  - icona Workbench.
+  - the in-game ScummVM menu (Ctrl+F5);
+  - keyboard and mouse clicks;
+  - a SCUMM v6 game with WAV tracks.
+- **To do:**
+  - testing on real hardware;
+  - possibly optimizing the parsing of the GUI theme (the first opening of the menu takes about 25 s);
+  - external MIDI via camd (optional);
+  - Workbench icon.
 
-## Avanzamento (2026-11-27)
-- **Primo gioco funzionante in emulazione su Kickstart 3.1 vera + Workbench 3.1** (A1200, 68020 a 14 MHz, AGA, 8 MB Fast).
-  - Il "DOTT di riferimento" dell'utente è in realtà *The Black Hole – Oltre l'orizzonte degli eventi*, gioco italiano su motore SCUMM v6.
-  - Funzionano: logo ScummVM (overlay RGB332), titolo, scene introduttive con testo e sprite a 256 colori.
-- **Bug della Kickstart 3.1 trovato con analisi della ROM.** In `mathieeesingbas.library` V40 la tabella dei vettori senza FPU fa puntare `IEEESPMul`/`IEEESPDiv` dentro la tabella stessa, causando guru 8000000B (line-F) su A1200 senza FPU.
-  - Soluzione: `amigaaga-mathfix` con routine IEEE-754 software, verificate bit per bit su 8 milioni di casi (`test/run_sfmath_test.sh`), installate con SetFunction e ripristinate all'uscita.
-- **Avvio:**
-  - lo splash non istanzia più la GUI (patch `engines/engine.cpp`, `GuiManager::hasInstance()`);
-  - primo frame a circa 7,5 s.
-- **Grafica:**
-  - griglia di tile sporchi 32×8 al posto della lista di rettangoli, che non va mai in overflow;
-  - c2p in assembly 68020 (`amigaaga-c2p-020.S`, verificato sotto vamos con `test/c2p_asm_test.cpp`);
-  - conversione diretta dal buffer di gioco: un frame pieno costa circa 105 ms di c2p e 5 ms di compose (prima 155 + 21).
+## Progress (2026-11-27)
+- **First game running in emulation on genuine Kickstart 3.1 + Workbench 3.1** (A1200, 68020 at 14 MHz, AGA, 8 MB Fast).
+  - The "reference DOTT" provided for testing is actually *The Black Hole – Oltre l'orizzonte degli eventi*, an Italian game on the SCUMM v6 engine.
+  - Working: ScummVM logo (RGB332 overlay), title screen, intro scenes with text and 256-color sprites.
+- **Kickstart 3.1 bug found by analyzing the ROM.** In `mathieeesingbas.library` V40 the vector table for systems without an FPU makes `IEEESPMul`/`IEEESPDiv` point inside the table itself, causing guru 8000000B (line-F) on an A1200 without an FPU.
+  - Fix: `amigaaga-mathfix` with software IEEE-754 routines, verified bit for bit on 8 million cases (`test/run_sfmath_test.sh`), installed with SetFunction and restored on exit.
+- **Startup:**
+  - the splash screen no longer instantiates the GUI (patch to `engines/engine.cpp`, `GuiManager::hasInstance()`);
+  - first frame at about 7.5 s.
+- **Graphics:**
+  - a 32×8 grid of dirty tiles instead of the list of rectangles; it never overflows;
+  - c2p in 68020 assembly (`amigaaga-c2p-020.S`, verified under vamos with `test/c2p_asm_test.cpp`);
+  - direct conversion from the game buffer: a full frame costs about 105 ms of c2p and 5 ms of compose (previously 155 + 21).
 - **Audio:**
-  - buffer da 4096 campioni (circa 370 ms) e polling audio durante il c2p: underrun da 57 a 6 (restano solo nei caricamenti);
-  - frequenza nominale al mixer per evitare il ricampionamento.
-- **Profiler:** il controllo dei frame su KS 3.1 è più rigoroso (PC pari, SR utente).
+  - 4096-sample buffer (about 370 ms) and audio polling during c2p: underruns down from 57 to 6 (the remaining ones occur only during loading);
+  - nominal rate passed to the mixer to avoid resampling.
+- **Profiler:** the frame check on KS 3.1 is stricter (even PC, user-mode SR).
 
-## Avanzamento (2026-11-26, notte)
-- **Avvio del gioco da 105 s a 3,6 s.** Cause trovate con il profiler statistico (`amigaaga-profiler`, `--debuglevel=4`, `tools/profile.py`):
-  1. scalatura dei font BDF in floating point software → default `gui_disable_fixed_font_scaling`;
-  2. malloc di libnix su `Allocate()` di exec (54% del tempo) → **dlmalloc** con segmenti `AllocMem`, liberati all'uscita;
-  3. tema GUI caricato alla creazione del motore → `-DDISABLE_HELP` (menu creato solo quando serve), più `hashit_lower` senza `tolower()`.
-- **Schermo:**
-  - si disegna nella bitmap reale dello schermo (AROS ignora `SA_BitMap`);
-  - `ScreenToFront` al primo frame;
-  - `SetChipRev(SETCHIPREV_BEST)` se manca SetPatch.
-- **Verificato con Kickstart 3.1 vera:** schermo AGA a 256 colori corretto (`test/agatest.cpp`), con il nostro c2p.
-- **Limiti trovati:**
-  - la ROM AROS non visualizza schermi AGA con più di 5 piani;
-  - le librerie `mathieee` di AROS non funzionano su KS 3.1.
-  - Servono quelle di Workbench 3.x in `LIBS:`: requisito standard, lo aveva anche il port di NovaCoder.
-- **Tracce audio CD:** `tools/ogg2wav.sh` (ffmpeg) converte `trackNN.ogg` in `trackNN.wav`, letti senza decoder.
-- **Prossimo:**
-  - test di DOTT su KS 3.1 + Workbench 3.1;
-  - init SCUMM (circa 21 s);
-  - prestazioni;
-  - pacchetto.
+## Progress (2026-11-26, night)
+- **Game startup from 105 s to 3.6 s.** Causes found with the statistical profiler (`amigaaga-profiler`, `--debuglevel=4`, `tools/profile.py`):
+  1. BDF font scaling in software floating point → `gui_disable_fixed_font_scaling` by default;
+  2. libnix's malloc on top of exec's `Allocate()` (54% of the time) → **dlmalloc** with `AllocMem` segments, freed on exit;
+  3. GUI theme loaded when the engine is created → `-DDISABLE_HELP` (menu created only when needed), plus `hashit_lower` without `tolower()`.
+- **Screen:**
+  - drawing goes directly into the screen's real bitmap (AROS ignores `SA_BitMap`);
+  - `ScreenToFront` on the first frame;
+  - `SetChipRev(SETCHIPREV_BEST)` if SetPatch is missing.
+- **Verified with genuine Kickstart 3.1:** correct 256-color AGA screen (`test/agatest.cpp`), with our c2p.
+- **Limitations found:**
+  - the AROS ROM does not display AGA screens with more than 5 planes;
+  - the AROS `mathieee` libraries do not work on KS 3.1.
+  - The Workbench 3.x ones are needed in `LIBS:`: a standard requirement, which NovaCoder's port also had.
+- **CD audio tracks:** `tools/ogg2wav.sh` (ffmpeg) converts `trackNN.ogg` to `trackNN.wav`, which are read without a decoder.
+- **Next:**
+  - testing DOTT on KS 3.1 + Workbench 3.1;
+  - SCUMM init (about 21 s);
+  - performance;
+  - package.
 
-## Avanzamento (2026-11-26)
-- **Fatto:**
-  - analisi REA del port NovaCoder → `docs/RE-ScummVM_AGA_030.md`, con `tools/hunk2raw.py`;
-  - patch del core e di configure → `patches/`;
-  - backend `amigaaga` completo → `src/`: schermo AGA + c2p C, overlay RGB332, cursore software, input IDCMP, audio.device Paula, timer.device, filesystem OS3;
-  - c2p verificato sull'host (`test/run_c2p_test.sh`).
+## Progress (2026-11-26)
+- **Done:**
+  - REA analysis of the NovaCoder port → `docs/RE-ScummVM_AGA_030.md`, with `tools/hunk2raw.py`;
+  - core and configure patches → `patches/`;
+  - complete `amigaaga` backend → `src/`: AGA screen + C c2p, RGB332 overlay, software cursor, IDCMP input, Paula audio.device, timer.device, OS3 filesystem;
+  - c2p verified on the host (`test/run_c2p_test.sh`).
 - **Build:**
-  - eseguibile hunk da 4,85 MB dopo lo strip (codice 4,43 MB), nessun hunk forzato in Chip RAM; il port di NovaCoder in memoria occupa 9,86 MB;
-  - script riproducibili `toolchain.sh` e `build.sh`.
-- **Test con vamos (68020):**
+  - 4.85 MB hunk executable after stripping (code 4.43 MB), no hunks forced into Chip RAM; NovaCoder's port takes 9.86 MB in memory;
+  - reproducible scripts `toolchain.sh` and `build.sh`.
+- **Tests with vamos (68020):**
   - `--version` → "ScummVM 2026.4.0";
   - `--list-engines` → `scumm`;
-  - `--detect` sui dati DOTT dell'utente → `scumm:tentacle`, percorso `Games:dott-user/`.
-- **Prossimo:**
-  - test grafico, audio e input in FS-UAE (A1200, 8 MB Fast);
-  - c2p in assembly e doppio buffer;
-  - verifica opcode con REA;
-  - pacchetto `.lha`.
+  - `--detect` on the DOTT data provided for testing → `scumm:tentacle`, path `Games:dott-user/`.
+- **Next:**
+  - graphics, audio and input tests in FS-UAE (A1200, 8 MB Fast);
+  - c2p in assembly and double buffering;
+  - opcode check with REA;
+  - `.lha` package.
 
 
-Lavoro sospeso su richiesta dell'utente il 2026-11-20. Il piano approvato è in `PIANO.md`.
+Work paused on request on 2026-11-20. The approved plan is in `PIANO.md`.
 
-## Fatto
-- Versione scelta: ScummVM **2026.4.0** (`https://downloads.scummvm.org/frs/scummvm/2026.4.0/scummvm-2026.4.0.zip`).
-- Target concordato: A1200 con 68EC020 a 14 MHz, AGA, OS 3.1+ e **8 MB di Fast RAM**. 8 MB è anche il massimo indirizzabile da un 020 con espansione trapdoor (bus a 24 bit).
-- Gioco obiettivo: **Day of the Tentacle**, quindi build con il solo motore SCUMM v0–v6.
-- Toolchain: immagine `amigadev/crosstools:m68k-amigaos`, con GCC 16.2.1, NDK 3.2, libnix/clib2, amitools.
-  - Si estrae senza eseguire container (`docker pull` → `docker save` → `tar`); i binari girano direttamente su Ubuntu 24.04.
-  - Prima va avviato il demone con `dockerd &`.
-- amitools (vamos, hunktool) si installa in un virtualenv: `python3 -m venv venv && venv/bin/pip install amitools`.
-- Dati di test DOTT dell'utente (`TENTACLE.000` da 3417 byte, `TENTACLE.001` da 5.5 MB):
-  - indice SCUMM v6 valido, 44 stanze;
-  - l'MD5 `8f1e6b981a097629bcd78ac4a8e76aa0` non è nella tabella di ScummVM;
-  - **non vanno committati**: vanno ricaricati nella prossima sessione.
-- Demo ufficiale di confronto: `https://downloads.scummvm.org/frs/demos/scumm/dott-dos-ni-demo-en.zip`.
-- Riferimento per l'analisi REA: `https://aminet.net/game/misc/ScummVM_AGA_030.lha` (NovaCoder, ScummVM 1.6.0, 68020+).
-  - REA accetta m68k solo come `raw-binary`, quindi serve `tools/hunk2raw.py`, ancora da scrivere.
+## Done
+- Chosen version: ScummVM **2026.4.0** (`https://downloads.scummvm.org/frs/scummvm/2026.4.0/scummvm-2026.4.0.zip`).
+- Agreed target: A1200 with a 68EC020 at 14 MHz, AGA, OS 3.1+ and **8 MB of Fast RAM**. 8 MB is also the maximum an 020 can address with a trapdoor expansion (24-bit bus).
+- Target game: **Day of the Tentacle**, hence a build with only the SCUMM v0–v6 engine.
+- Toolchain: the `amigadev/crosstools:m68k-amigaos` image, with GCC 16.2.1, NDK 3.2, libnix/clib2, amitools.
+  - It is extracted without running containers (`docker pull` → `docker save` → `tar`); the binaries run directly on Ubuntu 24.04.
+  - The daemon must be started first with `dockerd &`.
+- amitools (vamos, hunktool) is installed in a virtualenv: `python3 -m venv venv && venv/bin/pip install amitools`.
+- DOTT data provided for testing (`TENTACLE.000` of 3417 bytes, `TENTACLE.001` of 5.5 MB):
+  - valid SCUMM v6 index, 44 rooms;
+  - the MD5 `8f1e6b981a097629bcd78ac4a8e76aa0` is not in ScummVM's table;
+  - **must not be committed**: they have to be provided again in the next working session.
+- Official demo for comparison: `https://downloads.scummvm.org/frs/demos/scumm/dott-dos-ni-demo-en.zip`.
+- Reference for the REA analysis: `https://aminet.net/game/misc/ScummVM_AGA_030.lha` (NovaCoder, ScummVM 1.6.0, 68020+).
+  - REA accepts m68k only as `raw-binary`, so `tools/hunk2raw.py` is needed, still to be written.
 
-## Correzioni emerse dalla revisione del progetto (da applicare)
-1. **Filtro Paula.** `audio/mods/paula.cpp:124-155` usa float per ogni campione: troppo pesante in soft-float. In `audio/mods/paula.h:56` usare `kFilterModeNone` su m68k senza FPU.
-2. **Avvio da Workbench.** libnix passa `argc=0, argv=WBenchMsg`, mentre `base/commandLine.cpp:646` legge `argv[0]`. `main()` deve costruire un argv finto.
-3. **Conflitto `KEYCODE_LESS`.** È definito anche dall'NDK 3.2: estendere la guardia in `common/keyboard.h:27` con `__amigaos3__`.
-   - Includere `proto/*` (macro `Read`, `Lock`, `Wait`…) solo nei `.cpp` del backend, dopo gli header ScummVM.
-4. **Altre guardie `__amigaos3__`:**
-   - `common/path.cpp:1243` (percorsi `DH0:`);
-   - `base/version.cpp:58` (cookie `$VER:`);
-   - `backends/midi/camd.cpp` e `base/plugins.cpp:127`, per MIDI esterno opzionale.
+## Corrections from the project review (to be applied)
+1. **Paula filter.** `audio/mods/paula.cpp:124-155` uses floats for every sample: too heavy with soft-float. In `audio/mods/paula.h:56` use `kFilterModeNone` on m68k without an FPU.
+2. **Starting from Workbench.** libnix passes `argc=0, argv=WBenchMsg`, while `base/commandLine.cpp:646` reads `argv[0]`. `main()` must build a fake argv.
+3. **`KEYCODE_LESS` conflict.** It is also defined by NDK 3.2: extend the guard in `common/keyboard.h:27` with `__amigaos3__`.
+   - Include `proto/*` (macros `Read`, `Lock`, `Wait`…) only in the backend's `.cpp` files, after the ScummVM headers.
+4. **Other `__amigaos3__` guards:**
+   - `common/path.cpp:1243` (`DH0:` paths);
+   - `base/version.cpp:58` (`$VER:` cookie);
+   - `backends/midi/camd.cpp` and `base/plugins.cpp:127`, for optional external MIDI.
 5. **Configure.**
    - Host `m68k-amigaos*` → `_host_os=amigaos3`, `_host_alias=$_host`.
-   - Rami `amigaos3)` posti **prima** dei casi `amigaos*` (circa 3012, 7413, 7849).
-   - Blocco cross-compile copiato da Atari (circa 3907-3979) con `_backend=amigaaga` e `_port_mk`.
-   - `amigaaga)` nel case dei backend (circa 4264).
-   - Blocco in `backends/module.mk` (circa 431).
-   - Flag `-m68020 -msoft-float -mcrt=nix20` nelle variabili d'ambiente `CXXFLAGS`/`LDFLAGS`/`ASFLAGS`.
-6. **Overlay.** Va bene 1 byte RGB332 a 320×200: `ThemeEngine` accetta 1 bpp e la GUI ha 320×200 come minimo. Si può usare un unico schermo PAL 320×256.
-7. **Mutex.** Usare `SignalSemaphore` (economico, permette un task mixer in futuro).
-   - `update()` va chiamato da `pollEvent`, `delayMillis` e `updateScreen`.
-   - `delayMillis` deve fare `Wait()` sui segnali, non busy-wait.
-8. **Filesystem.** In `morphos-fs.cpp`, `listVolumes` chiama `Lock()` mentre tiene `LockDosList`: su OS3 può andare in deadlock. Copiare i nomi, sbloccare, poi fare `Lock`.
-9. **Audio stereo.** Per sincronizzare i canali sinistro e destro: `CMD_STOP` su entrambi, accodare le `CMD_WRITE`, poi `CMD_START` con entrambi i bit di unità. Buffer di circa 2×250 ms.
-10. **Grafica.** Partire a buffer singolo (c2p dopo `WaitTOF`), poi doppio buffer.
-    - Non portare le varianti c2p Atari che usano SP come registro (`atari-c2p-asm.S:254,455`).
-11. **Musica di DOTT.** Con OPL disattivato non c'è musica di default. Opzioni: MIDI esterno via camd, oppure MAME OPL per 030/060. Default consigliato `music_driver=null`.
-12. **Stack.** Usare `StackSwap()` in `main()`, almeno 320 KB, oppure `__stack` con `-Wl,-u,___stkswap`.
-    - Al quit e al fatalError chiudere esplicitamente schermo, Chip RAM e canali audio.
+   - `amigaos3)` branches placed **before** the `amigaos*` cases (around 3012, 7413, 7849).
+   - Cross-compile block copied from Atari (around 3907-3979) with `_backend=amigaaga` and `_port_mk`.
+   - `amigaaga)` in the backend case (around 4264).
+   - Block in `backends/module.mk` (around 431).
+   - Flags `-m68020 -msoft-float -mcrt=nix20` in the `CXXFLAGS`/`LDFLAGS`/`ASFLAGS` environment variables.
+6. **Overlay.** 1-byte RGB332 at 320×200 is fine: `ThemeEngine` accepts 1 bpp and the GUI's minimum is 320×200. A single 320×256 PAL screen can be used.
+7. **Mutex.** Use `SignalSemaphore` (cheap, and allows a mixer task in the future).
+   - `update()` must be called from `pollEvent`, `delayMillis` and `updateScreen`.
+   - `delayMillis` must `Wait()` on signals, not busy-wait.
+8. **Filesystem.** In `morphos-fs.cpp`, `listVolumes` calls `Lock()` while holding `LockDosList`: on OS3 this can deadlock. Copy the names, unlock, then `Lock`.
+9. **Stereo audio.** To synchronize the left and right channels: `CMD_STOP` on both, queue the `CMD_WRITE` requests, then `CMD_START` with both unit bits. Buffers of about 2×250 ms.
+10. **Graphics.** Start with a single buffer (c2p after `WaitTOF`), then double buffering.
+    - Do not port the Atari c2p variants that use SP as a register (`atari-c2p-asm.S:254,455`).
+11. **DOTT music.** With OPL disabled there is no music by default. Options: external MIDI via camd, or MAME OPL for 030/060. Recommended default: `music_driver=null`.
+12. **Stack.** Use `StackSwap()` in `main()`, at least 320 KB, or `__stack` with `-Wl,-u,___stkswap`.
+    - On quit and on fatalError, explicitly close the screen and release Chip RAM and the audio channels.
 
-## Prossimi passi
-Seguire `PIANO.md` dalla fase 1 (analisi REA) e dalla fase 2 (patch di configure e scheletro che compila), poi le fasi 3–10.
+## Next steps
+Follow `PIANO.md` from phase 1 (REA analysis) and phase 2 (configure patch and a skeleton that compiles), then phases 3–10.

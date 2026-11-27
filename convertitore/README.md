@@ -1,83 +1,83 @@
-# ScummVM-AGA Convertitore
+# ScummVM-AGA Converter
 
-Programma per Windows (e Linux, da riga di comando) che prepara i giochi di avventura per ScummVM-AGA sull'Amiga 1200: LucasArts (SCUMM), Sierra (AGI, SCI), Westwood, Adventure Soft, Revolution, Coktel, Delphine e gli altri motori di ScummVM-AGA.
+A program for Windows (and Linux, from the command line) that prepares adventure games for ScummVM-AGA on the Amiga 1200: LucasArts (SCUMM), Sierra (AGI, SCI), Westwood, Adventure Soft, Revolution, Coktel, Delphine and the other ScummVM-AGA engines.
 
-Si trascina nella finestra lo **ZIP con il gioco** (file del gioco, audio e tutto il resto). Il programma restituisce:
-- **`<gioco>.lha`**: il cassetto del gioco con un'icona **"Gioca"**, da scompattare sull'Amiga. L'icona avvia l'eseguibile adatto (`ScummVM:ScummVM`, `ScummVM:ScummVM-Sierra`, ...), quindi serve `Assign ScummVM: <cassetto di ScummVM-AGA>`, che l'installatore dei dischetti aggiunge da solo a `S:User-Startup`, e quell'eseguibile installato;
-- **`<gioco>.hdf`**: un disco rigido virtuale per WinUAE o Amiga Forever con **l'eseguibile di ScummVM-AGA già dentro** (solo quello che serve al gioco, con i suoi file in `data/`) e il gioco pronto. Si monta come secondo disco, si apre il cassetto del gioco e si fa doppio clic su "Gioca".
+You drag the **ZIP with the game** (game files, audio and everything else) into the window. The program produces:
+- **`<game>.lha`**: the game drawer with a **"Gioca"** ("Play") icon, to be unpacked on the Amiga. The icon starts the right executable (`ScummVM:ScummVM`, `ScummVM:ScummVM-Sierra`, ...), so it needs `Assign ScummVM: <ScummVM-AGA drawer>`, which the floppy installer adds to `S:User-Startup` by itself, and that executable installed;
+- **`<game>.hdf`**: a virtual hard disk for WinUAE or Amiga Forever with **the ScummVM-AGA executable already inside** (only the one the game needs, with its files in `data/`) and the game ready to play. Mount it as a second disk, open the game drawer and double-click "Gioca".
 
-## Cosa fa
-- **Ingresso:** file ZIP (anche zip64 e oltre 4 GB) oppure una cartella. Il gioco viene cercato anche nelle sottocartelle.
-- **Riconoscimento:**
-  - giochi SCUMM dal file indice (`*.000`, `*.la0`, `*.sm0`, `00.lfl`, `000.lfl`, `disk01.lec`, `*.d64`): `ScummVM` (v0–v6) o `ScummVM-v7` (Full Throttle, The Dig);
-  - gli altri motori con le tabelle di riconoscimento di ScummVM 2026.4.0 (`src/gamedb.inc`, creato da `tools/gen_gamedb.py`): circa 3300 versioni di 36 motori, con nomi e dimensioni dei file. Il programma sceglie l'eseguibile del gruppo del motore e mostra il titolo;
-  - una versione non in elenco viene riconosciuta dai nomi di file tipici del motore, con un avviso;
-  - segnala i giochi che non girano: The Curse of Monkey Island (v8), giochi Humongous, SCI32 (Phantasmagoria, Gabriel Knight 2, ...), giochi a 640x480 o a 16 bit, motori non inclusi, filmati SAN compressi, file BUN compressi.
-- **Copia:** mantiene le sottocartelle (`DATA/`, `VIDEO/`, ...), salta installer, DOSBox e ScummVM delle edizioni digitali, accorcia i nomi a 30 caratteri e toglie quelli non validi per AmigaDOS. Gli eseguibili DOS/Windows restano solo per i motori che li leggono (TROLL.EXE, i file `.OVL` di Cruise for a Corpse, ...).
-- **Tracce audio** `.ogg`, `.mp3`, `.flac`, `.wav` → WAV mono 8 bit a 11025 Hz, il formato che Paula suona senza decodifica (stb_vorbis, dr_mp3, dr_flac, ricampionamento con filtro).
-- **Audio di ScummVM Tools** (`monster.so3`, `.sog`, `.sof`): ricostruisce il `MONSTER.SOU` originale non compresso, che un 68020 riesce a leggere.
-- **Flight of the Amazon Queen in versione CD** (`queen.1c` compresso, come le versioni freeware inglese, francese, tedesca, italiana ed ebraica di scummvm.org): ricostruisce il file con il parlato non compresso, come sul CD (8 bit, 11840 Hz). Il resto del file resta identico. Per la versione italiana: 6745 voci, da 98 a 191 MB, in circa 15 secondi.
-- Gli altri file audio compressi con ScummVM Tools (`.cmp`, `.vog`, `.so3`, `.mp3`/`.ogg`/`.fla` di Simon, Kyrandia, ITE, Tucker, Discworld, `resource.aud` SCI compresso, ...) non vengono copiati: il programma lo segnala e chiede i file originali.
-- **Edizioni Remastered** (Day of the Tentacle, Monkey Island 1 e 2 Special Edition, Full Throttle Remastered): estrae i file del gioco classico dal contenitore (`tenta.cle`, `monkey1.pak`, `monkey2.pak`, `full.data`), anche dentro lo ZIP.
-- **LHA:** compressione lh5 con intestazioni compatibili con LhA per Amiga.
-- **HDF:** filesystem FFS (`DOS\1`) senza RDB, con la geometria che WinUAE usa per questi file (32 settori, 1 testina, 2 blocchi riservati), e il 10% di spazio libero (almeno 2 MB) per i salvataggi. Non è avviabile: Kickstart e Workbench non si possono distribuire.
-- **Icone** `.info` del Workbench (cassetto, disco, strumento, progetto) scritte dal programma.
+## What it does
+- **Input:** a ZIP file (including zip64 and over 4 GB) or a folder. The game is also searched for in subfolders.
+- **Detection:**
+  - SCUMM games from the index file (`*.000`, `*.la0`, `*.sm0`, `00.lfl`, `000.lfl`, `disk01.lec`, `*.d64`): `ScummVM` (v0–v6) or `ScummVM-v7` (Full Throttle, The Dig);
+  - the other engines with the detection tables of ScummVM 2026.4.0 (`src/gamedb.inc`, generated by `tools/gen_gamedb.py`): about 3300 versions for 36 engines, with file names and sizes. The program picks the executable of the engine's group and shows the title;
+  - a version that is not in the list is recognized from the engine's typical file names, with a warning;
+  - it flags the games that do not run: The Curse of Monkey Island (v8), Humongous games, SCI32 (Phantasmagoria, Gabriel Knight 2, ...), 640x480 or 16-bit games, engines that are not included, compressed SAN videos, compressed BUN files.
+- **Copying:** keeps the subfolders (`DATA/`, `VIDEO/`, ...), skips the installers, DOSBox and ScummVM of the digital editions, shortens names to 30 characters and removes characters that are not valid in AmigaDOS. DOS/Windows executables are kept only for the engines that read them (TROLL.EXE, the `.OVL` files of Cruise for a Corpse, ...).
+- **Audio tracks** `.ogg`, `.mp3`, `.flac`, `.wav` → 8-bit mono WAV at 11025 Hz, the format Paula plays without decoding (stb_vorbis, dr_mp3, dr_flac, filtered resampling).
+- **ScummVM Tools audio** (`monster.so3`, `.sog`, `.sof`): rebuilds the original uncompressed `MONSTER.SOU`, which a 68020 can manage to read.
+- **Flight of the Amazon Queen, CD version** (compressed `queen.1c`, like the English, French, German, Italian and Hebrew freeware versions from scummvm.org): rebuilds the file with uncompressed speech, as on the CD (8 bit, 11840 Hz). The rest of the file stays identical. For the Italian version: 6745 voice clips, from 98 to 191 MB, in about 15 seconds.
+- The other audio files compressed with ScummVM Tools (`.cmp`, `.vog`, `.so3`, `.mp3`/`.ogg`/`.fla` of Simon, Kyrandia, ITE, Tucker, Discworld, compressed SCI `resource.aud`, ...) are not copied: the program reports this and asks for the original files.
+- **Remastered editions** (Day of the Tentacle, Monkey Island 1 and 2 Special Edition, Full Throttle Remastered): extracts the classic game files from the container (`tenta.cle`, `monkey1.pak`, `monkey2.pak`, `full.data`), even inside the ZIP.
+- **LHA:** lh5 compression with headers compatible with LhA for Amiga.
+- **HDF:** FFS filesystem (`DOS\1`) without RDB, with the geometry WinUAE uses for these files (32 sectors, 1 head, 2 reserved blocks), and 10% free space (at least 2 MB) for saved games. It is not bootable: Kickstart and Workbench cannot be distributed.
+- **Icons:** Workbench `.info` icons (drawer, disk, tool, project) written by the program.
 
-## Uso
-**Windows:** `ScummVM-AGA-Converter.exe`, un solo file e niente da installare.
-1. trascina lo ZIP nella finestra (o sull'icona del programma), oppure usa "Sfoglia...";
-2. scegli la cartella di uscita e i formati;
-3. premi "Converti".
+## Usage
+**Windows:** `ScummVM-AGA-Converter.exe`, a single file with nothing to install.
+1. drag the ZIP into the window (or onto the program's icon), or use "Sfoglia..." ("Browse...");
+2. choose the output folder and the formats;
+3. press "Converti" ("Convert").
 
-Da riga di comando (Windows e Linux):
+From the command line (Windows and Linux):
 ```
-ScummVM-AGA-Converter.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
-scummvm-aga-conv             <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
-scummvm-aga-conv             <gioco.zip|cartella> --detect
+ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]
+scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]
+scummvm-aga-conv             <game.zip|folder> --detect
 ```
-`--detect` dice solo quale gioco ha trovato, con motore, eseguibile e cartella.
+`--detect` only reports which game it found, with engine, executable and folder.
 
-## Compilazione
+## Building
 ```bash
-./build.sh <cartella ScummVM-AGA> [cartella di uscita]
+./build.sh <ScummVM-AGA folder> [output folder]
 ```
-- `<cartella ScummVM-AGA>` è il pacchetto creato da `../build.sh` (`work/dist/ScummVM-AGA`). Viene incluso nel programma e copiato nei dischi HDF.
-- Servono g++, `x86_64-w64-mingw32-g++` e zlib per entrambi (`zlib1g-dev`, `libz-mingw-w64-dev`).
-- Escono `ScummVM-AGA-Converter.exe` (Windows, statico) e `scummvm-aga-conv` (Linux).
-- `scummvm-aga-dist` (`src/dist.cpp`) crea i file di rilascio di ScummVM-AGA: l'archivio LHA con le icone e i dischetti ADF di installazione. Lo usa `../build.sh`.
+- `<ScummVM-AGA folder>` is the package created by `../build.sh` (`work/dist/ScummVM-AGA`). It is embedded in the program and copied onto the HDF disks.
+- You need g++, `x86_64-w64-mingw32-g++` and zlib for both (`zlib1g-dev`, `libz-mingw-w64-dev`).
+- The output is `ScummVM-AGA-Converter.exe` (Windows, static) and `scummvm-aga-conv` (Linux).
+- `scummvm-aga-dist` (`src/dist.cpp`) creates the ScummVM-AGA release files: the LHA archive with the icons and the ADF installation floppies. It is used by `../build.sh`.
 
-## Sorgenti
-| File | Contenuto |
+## Sources
+| File | Contents |
 |---|---|
-| `src/source.*` | lettura di ZIP (deflate con zlib, zip64, streaming) e cartelle |
-| `src/convert.*` | riconoscimento del gioco e conversione completa |
-| `src/games.*`, `src/gamedb.inc` | tabella dei giochi degli altri motori (da `tools/gen_gamedb.py`) |
-| `src/audio.*` | decodifica ogg/mp3/flac/wav, ricampionamento, WAV 8 bit |
-| `src/sou.*` | ricostruzione di `MONSTER.SOU` dai file di ScummVM Tools |
-| `src/rebuild.*` | ricostruzione di `queen.1c` (Flight of the Amazon Queen CD) |
-| `src/kapl.*` | contenitori delle edizioni Remastered |
-| `src/lha.*` | archivi LHA (lh5) |
-| `src/ffs.*` | immagini FFS: dischi HDF e dischetti ADF |
-| `src/icon.*` | icone del Workbench |
-| `src/dist.cpp` | file di rilascio di ScummVM-AGA (LHA con icone, dischetti) |
-| `win32/` | finestra Windows, risorse, icona, manifest |
-| `third_party/` | stb_vorbis, dr_mp3, dr_flac (pubblico dominio / MIT-0) |
+| `src/source.*` | reading ZIP files (deflate with zlib, zip64, streaming) and folders |
+| `src/convert.*` | game detection and the whole conversion |
+| `src/games.*`, `src/gamedb.inc` | game table for the other engines (from `tools/gen_gamedb.py`) |
+| `src/audio.*` | ogg/mp3/flac/wav decoding, resampling, 8-bit WAV |
+| `src/sou.*` | rebuilding `MONSTER.SOU` from the ScummVM Tools files |
+| `src/rebuild.*` | rebuilding `queen.1c` (Flight of the Amazon Queen CD) |
+| `src/kapl.*` | containers of the Remastered editions |
+| `src/lha.*` | LHA archives (lh5) |
+| `src/ffs.*` | FFS images: HDF disks and ADF floppies |
+| `src/icon.*` | Workbench icons |
+| `src/dist.cpp` | ScummVM-AGA release files (LHA with icons, floppies) |
+| `win32/` | Windows GUI, resources, icon, manifest |
+| `third_party/` | stb_vorbis (public domain / MIT), dr_mp3 and dr_flac (public domain / MIT-0) |
 
-## Prove
-Fatte su Linux con la versione da riga di comando:
-- LHA: estratti con `lha` e lhasa;
-- HDF e ADF: controllati con `xdftool` (amitools), anche i blocchi di estensione della bitmap;
-- tracce generate con ffmpeg, flac e lame;
-- `MONSTER.SOU`: la demo di Full Throttle compressa con `scummvm-tools` e ricostruita. Offset e tag sono identici, l'audio molto simile (correlazione 0,978);
-- contenitori Remastered: sintetici (`test/make_kapl.py`), nelle due varianti;
-- FS-UAE con Workbench 3.1: disco HDF della demo di Full Throttle montato, doppio clic su "Gioca", il gioco parte;
-- riconoscimento: 38 giochi freeware e demo di 30 motori. Per ognuno l'eseguibile scelto riconosce il gioco con `--detect` sotto vamos;
-- rifiuti: cartelle sintetiche con i nomi e le dimensioni di Gabriel Knight (SCI32), The Feeble Files, Adibou 2 e Discworld 2;
-- Flight of the Amazon Queen CD italiano (freeware): `queen.1c` ricostruito, riconosciuto da ScummVM come "CD/DOS/Italian", in FS-UAE parte con i sottotitoli in italiano;
-- Drascula con `drascula-audio-2.0.zip` nella stessa cartella: tracce convertite in `audio/`, in FS-UAE la musica suona;
-- dischi HDF di 40 giochi avviati in FS-UAE con "Gioca" equivalente (`--auto-detect`).
+## Tests
+Done on Linux with the command-line version:
+- LHA: extracted with `lha` and lhasa;
+- HDF and ADF: checked with `xdftool` (amitools), including the bitmap extension blocks;
+- tracks generated with ffmpeg, flac and lame;
+- `MONSTER.SOU`: the Full Throttle demo compressed with `scummvm-tools` and rebuilt. Offsets and tags are identical, the audio very similar (correlation 0.978);
+- Remastered containers: synthetic (`test/make_kapl.py`), in both variants;
+- FS-UAE with Workbench 3.1: HDF disk of the Full Throttle demo mounted, double-click on "Gioca", the game starts;
+- detection: 38 freeware games and demos for 30 engines. For each one, the chosen executable recognizes the game with `--detect` under vamos;
+- rejections: synthetic folders with the names and sizes of Gabriel Knight (SCI32), The Feeble Files, Adibou 2 and Discworld 2;
+- Italian Flight of the Amazon Queen CD (freeware): `queen.1c` rebuilt, recognized by ScummVM as "CD/DOS/Italian", starts in FS-UAE with Italian subtitles;
+- Drascula with `drascula-audio-2.0.zip` in the same folder: tracks converted into `audio/`, the music plays in FS-UAE;
+- HDF disks of 40 games started in FS-UAE with the equivalent of "Gioca" (`--auto-detect`).
 
-La finestra Windows è compilata ma non provata: Wine non funziona nell'ambiente di sviluppo. Il nucleo è lo stesso della versione Linux.
+The Windows GUI is compiled but not tested: Wine does not work in the development environment. The core is the same as in the Linux version.
 
-## Licenza
-GNU GPL v3 o successiva, perché il programma include gli eseguibili di ScummVM-AGA. Le librerie in `third_party/` hanno le loro licenze (pubblico dominio / MIT-0), riportate nei file.
+## License
+GNU GPL v3 or later, because the program includes the ScummVM-AGA executables. The libraries in `third_party/` have their own licenses (public domain / MIT, public domain / MIT-0), reproduced in the files.
