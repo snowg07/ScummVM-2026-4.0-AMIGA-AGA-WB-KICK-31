@@ -136,7 +136,7 @@ il loro eseguibile.
 
 CONVERTITORE (WINDOWS)
 ----------------------
-ScummVM-AGA-Convertitore.exe prepara i giochi su un PC Windows: trascina
+ScummVM-AGA-Converter.exe prepara i giochi su un PC Windows: trascina
 nella finestra lo ZIP (o la cartella) con i file del gioco, così come lo
 hai comprato o scaricato. Il programma:
 - riconosce il gioco (circa 3300 versioni, dalle tabelle di ScummVM) e

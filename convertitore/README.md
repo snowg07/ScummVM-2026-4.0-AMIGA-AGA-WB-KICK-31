@@ -24,14 +24,14 @@ Si trascina nella finestra lo **ZIP con il gioco** (file del gioco, audio e tutt
 - **Icone** `.info` del Workbench (cassetto, disco, strumento, progetto) scritte dal programma.
 
 ## Uso
-**Windows:** `ScummVM-AGA-Convertitore.exe`, un solo file e niente da installare.
+**Windows:** `ScummVM-AGA-Converter.exe`, un solo file e niente da installare.
 1. trascina lo ZIP nella finestra (o sull'icona del programma), oppure usa "Sfoglia...";
 2. scegli la cartella di uscita e i formati;
 3. premi "Converti".
 
 Da riga di comando (Windows e Linux):
 ```
-ScummVM-AGA-Convertitore.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
+ScummVM-AGA-Converter.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
 scummvm-aga-conv             <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
 scummvm-aga-conv             <gioco.zip|cartella> --detect
 ```
@@ -43,7 +43,7 @@ scummvm-aga-conv             <gioco.zip|cartella> --detect
 ```
 - `<cartella ScummVM-AGA>` è il pacchetto creato da `../build.sh` (`work/dist/ScummVM-AGA`). Viene incluso nel programma e copiato nei dischi HDF.
 - Servono g++, `x86_64-w64-mingw32-g++` e zlib per entrambi (`zlib1g-dev`, `libz-mingw-w64-dev`).
-- Escono `ScummVM-AGA-Convertitore.exe` (Windows, statico) e `scummvm-aga-conv` (Linux).
+- Escono `ScummVM-AGA-Converter.exe` (Windows, statico) e `scummvm-aga-conv` (Linux).
 - `scummvm-aga-dist` (`src/dist.cpp`) crea i file di rilascio di ScummVM-AGA: l'archivio LHA con le icone e i dischetti ADF di installazione. Lo usa `../build.sh`.
 
 ## Sorgenti

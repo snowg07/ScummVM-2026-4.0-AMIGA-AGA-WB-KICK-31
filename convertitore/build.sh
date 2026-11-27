@@ -4,7 +4,7 @@
 # Usage: ./build.sh <ScummVM-AGA folder> [outdir]
 #   <ScummVM-AGA folder>: the package made by ../build.sh (work/dist/ScummVM-AGA),
 #   embedded in the program and copied onto the HDF disks.
-# Result: outdir/ScummVM-AGA-Convertitore.exe (Windows, mingw-w64)
+# Result: outdir/ScummVM-AGA-Converter.exe (Windows, mingw-w64)
 #         outdir/scummvm-aga-conv (Linux, used by the tests)
 # Needs: g++, x86_64-w64-mingw32-g++, zlib (zlib1g-dev, libz-mingw-w64-dev), python3.
 set -euo pipefail
@@ -60,8 +60,8 @@ g++ -o "$OUT/scummvm-aga-conv" $objs -lz
 if command -v x86_64-w64-mingw32-g++ >/dev/null && [ -f "$HERE/win32/gui.cpp" ]; then
 	x86_64-w64-mingw32-windres -I "$HERE/win32" "$HERE/win32/app.rc" -O coff -o "$OBJ/app.res.o"
 	objs=$(build x86_64-w64-mingw32-g++ x86_64-w64-mingw32-gcc .w "-DUNICODE -D_UNICODE" "$OUT/x.exe" "$HERE/win32/gui.cpp")
-	x86_64-w64-mingw32-g++ -static -mwindows -municode -o "$OUT/ScummVM-AGA-Convertitore.exe" $objs "$OBJ/app.res.o" \
+	x86_64-w64-mingw32-g++ -static -mwindows -municode -o "$OUT/ScummVM-AGA-Converter.exe" $objs "$OBJ/app.res.o" \
 		-lz -lcomctl32 -lcomdlg32 -lshell32 -lole32 -luuid
-	x86_64-w64-mingw32-strip "$OUT/ScummVM-AGA-Convertitore.exe"
+	x86_64-w64-mingw32-strip "$OUT/ScummVM-AGA-Converter.exe"
 fi
 ls -la "$OUT"

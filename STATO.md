@@ -31,7 +31,7 @@
   - uscita: archivio LHA (lh5 scritto da noi, intestazioni livello 1 Amiga) e disco HDF FFS senza RDB con ScummVM incluso, icone `.info` scritte da noi;
   - FFS: i dati dei file ora possono essere spezzati attorno al blocco root (necessario per i dischetti);
   - finestra Win32 con trascinamento, scelta della cartella, caselle LHA/HDF, barra di avanzamento, registro, conversione in un thread; con due argomenti funziona da riga di comando;
-  - `ScummVM-AGA-Convertitore.exe` statico (mingw-w64), 5,3 MB con ScummVM-AGA incluso; importa solo DLL di sistema (Vista o successivo).
+  - `ScummVM-AGA-Converter.exe` statico (mingw-w64), 5,3 MB con ScummVM-AGA incluso; importa solo DLL di sistema (Vista o successivo).
   - Wine non parte in questa sandbox (il loader va in crash prima di caricare qualsiasi programma): la finestra non è stata provata, solo compilata; il nucleo è lo stesso provato su Linux.
 - **Dischetti di installazione** (`installer/installa.c`, `convertitore/src/dist.cpp`):
   - `build.sh` crea `ScummVM-AGA-2026.4.0.lha` con le icone e 5 ADF (volumi `ScummVM-AGA-1`…`5`); i file `ScummVM-AGA.lha.N` uniti sono l'archivio LHA;

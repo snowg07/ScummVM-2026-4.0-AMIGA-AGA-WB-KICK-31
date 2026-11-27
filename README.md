@@ -33,7 +33,7 @@ I file pronti sono nella pagina **Releases** del repository:
 - `ScummVM-AGA-2026.4.0.lha`: il pacchetto completo (tutti gli eseguibili) con le icone del Workbench;
 - `ScummVM-AGA-2026.4.0-ADF.zip`: 5 dischetti da 880 KB con l'installatore per il disco rigido (ScummVM e ScummVM-v7);
 - `ScummVM-AGA-2026.4.0-<gruppo>-ADF.zip`: i dischetti aggiuntivi di ogni altro eseguibile (Sierra 3, Fantasy 5, Europa 3, Varie 3, Anni90 3, Ringworld 3, MADS 3), da installare dopo quelli di base con lo stesso programma Installa;
-- `ScummVM-AGA-Convertitore.exe`: il Convertitore per Windows (un solo file, niente da installare).
+- `ScummVM-AGA-Converter.exe`: il Convertitore per Windows (un solo file, niente da installare).
 
 ## Requisiti
 - A1200, A4000 o CD32 con chipset AGA.

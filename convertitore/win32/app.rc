@@ -15,12 +15,12 @@ BEGIN
 	BEGIN
 		BLOCK "041004B0"
 		BEGIN
-			VALUE "FileDescription", "ScummVM-AGA Convertitore: giochi SCUMM per ScummVM su Amiga 1200"
+			VALUE "FileDescription", "ScummVM-AGA Convertitore: giochi di avventura per ScummVM su Amiga AGA"
 			VALUE "FileVersion", "1.0"
 			VALUE "ProductName", "ScummVM-AGA Convertitore"
 			VALUE "ProductVersion", "2026.4.0"
 			VALUE "LegalCopyright", "GNU GPL v3 o successiva"
-			VALUE "OriginalFilename", "ScummVM-AGA-Convertitore.exe"
+			VALUE "OriginalFilename", "ScummVM-AGA-Converter.exe"
 		END
 	END
 	BLOCK "VarFileInfo"

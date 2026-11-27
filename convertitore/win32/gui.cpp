@@ -10,7 +10,7 @@
  * conversion runs in a worker thread with a progress bar and a log.
  *
  * With two or more arguments the program works from the command prompt:
- *   ScummVM-AGA-Convertitore.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
+ *   ScummVM-AGA-Converter.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
  * With one argument (a file dropped on the .exe icon) the window opens with
  * that file already chosen.
  */
@@ -496,7 +496,7 @@ int runCommandLine(int argc, wchar_t **argv) {
 			pos.push_back(a);
 	}
 	if (pos.size() != 2) {
-		conPrint(L"\r\nUso: ScummVM-AGA-Convertitore.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]\r\n");
+		conPrint(L"\r\nUso: ScummVM-AGA-Converter.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]\r\n");
 		return 2;
 	}
 	opt.input = toUtf8(pos[0]);
