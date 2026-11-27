@@ -14,7 +14,7 @@ The same terms apply to:
 - the Amiga executables;
 - the LHA package;
 - the ADF floppy disks;
-- the Installa program;
+- the Install-ScummVM program;
 - the Converter for Windows and Linux. The Converter includes the ScummVM-AGA executables and copies them onto the HDF disks it creates.
 
 ## Modifications to ScummVM 2026.4.0 (November 2026)
@@ -71,8 +71,8 @@ New files, added to the ScummVM tree (in `src/`):
 - `engines/scumm/smush/codec37m68k.S`.
 
 Programs written for this project:
-- the installer `installer/installa.c`;
-- the Converter (`convertitore/`);
+- the installer `installer/install.c`;
+- the Converter (`converter/`);
 - the scripts in `tools/`;
 - the tests in `test/`.
 
@@ -91,7 +91,7 @@ The compiler is GCC for m68k-amigaos, which `toolchain.sh` extracts from the spe
 - **In the Converter:**
   - stb_vorbis (Sean Barrett): public domain, or MIT license;
   - dr_mp3 and dr_flac (David Reid): public domain, or MIT-0.
-  - They are in `convertitore/third_party/`, with their licenses at the end of each file.
+  - They are in `converter/third_party/`, with their licenses at the end of each file.
 - **zlib 1.3.1** (Jean-loup Gailly and Mark Adler), linked into the Converter for Windows, under this license:
 
   > This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
@@ -102,7 +102,7 @@ The compiler is GCC for m68k-amigaos, which `toolchain.sh` extracts from the spe
   > 2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
   > 3. This notice may not be removed or altered from any source distribution.
 - **dlmalloc 2.8.6** (Doug Lea), in `amigaaga-dlmalloc.cpp`: public domain (CC0).
-- **lh5 format:** the Converter's compressor and Installa's decompressor follow ar002 by Haruhiko Okumura, which is in the public domain.
+- **lh5 format:** the Converter's compressor and Install-ScummVM's decompressor follow ar002 by Haruhiko Okumura, which is in the public domain.
 - **In the Amiga executables:**
   - the GCC runtime libraries (libgcc, libstdc++), licensed under GPLv3 and the GCC Runtime Library Exception;
   - the libnix C library of the amiga-gcc toolchain: <https://github.com/bebbo/libnix>.
@@ -111,4 +111,4 @@ The compiler is GCC for m68k-amigaos, which `toolchain.sh` extracts from the spe
 ## What is not included
 The following are not included and must not be distributed with this project: games, Kickstart, Workbench, the AmigaOS development kit (NDK). They are protected by copyright, and the original copies are required.
 
-`docs/VERIFICA-REA.md` documents a defect in the `mathieeesingbas.library` of Kickstart 3.1. It contains only addresses and an 18-byte table, not the ROM code.
+`docs/REA-VERIFICATION.md` documents a defect in the `mathieeesingbas.library` of Kickstart 3.1. It contains only addresses and an 18-byte table, not the ROM code.

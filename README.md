@@ -6,7 +6,7 @@ An **unofficial** port of ScummVM 2026.4.0 for the Amiga 1200 and other AGA Amig
 - input from IDCMP;
 - a filesystem based on dos.library.
 
-Nine executables in the same package, each with a group of ScummVM engines: all together they would not fit in 8 MB of Fast RAM (the common core takes about 2.35 MB in each executable). The list is in [`varianti.txt`](varianti.txt).
+Nine executables in the same package, each with a group of ScummVM engines: all together they would not fit in 8 MB of Fast RAM (the common core takes about 2.35 MB in each executable). The list is in [`variants.txt`](variants.txt).
 
 | Executable | Engines | Games | Size |
 |---|---|---|---|
@@ -14,9 +14,9 @@ Nine executables in the same package, each with a group of ScummVM engines: all 
 | `ScummVM-v7` | SCUMM v0–v7 | plus **Full Throttle** and **The Dig** (SMUSH videos, iMuse Digital) | 3.9 MB |
 | `ScummVM-Sierra` | sci, agi, dgds | King's Quest, Space Quest, Leisure Suit Larry, Police Quest, Quest for Glory, Laura Bow, EcoQuest (AGI and SCI up to SCI1.1); Rise of the Dragon, Heart of China, Willy Beamish | 4.1 MB |
 | `ScummVM-Fantasy` | kyra, agos, saga, queen | Legend of Kyrandia 1–3, Simon the Sorcerer 1–2, Elvira 1–2, Waxworks, Inherit the Earth, Flight of the Amazon Queen | 4.0 MB |
-| `ScummVM-Europa` | gob, parallaction, cine, teenagent, drascula, cruise | Gobliiins 1–3, Ween, Bargon Attack, Future Wars, Operation Stealth, Cruise for a Corpse, Nippon Safes, Teen Agent, Drascula | 4.0 MB |
-| `ScummVM-Varie` | sky, lure, dreamweb, chewy, hugo, tucker, voyeur, lab, made, draci, cge, cge2 | Beneath a Steel Sky, Lure of the Temptress, DreamWeb, Chewy, Hugo 1–3, Bud Tucker, Voyeur, Labyrinth of Time, Return to Zork, Dračí Historie, Soltys, Sfinx | 3.8 MB |
-| `ScummVM-Anni90` | sherlock, access, tinsel, illusions | Serrated Scalpel, Amazon: Guardians of Eden, Martian Memorandum, Discworld, Duckman | 3.8 MB |
+| `ScummVM-Europe` | gob, parallaction, cine, teenagent, drascula, cruise | Gobliiins 1–3, Ween, Bargon Attack, Future Wars, Operation Stealth, Cruise for a Corpse, Nippon Safes, Teen Agent, Drascula | 4.0 MB |
+| `ScummVM-Misc` | sky, lure, dreamweb, chewy, hugo, tucker, voyeur, lab, made, draci, cge, cge2 | Beneath a Steel Sky, Lure of the Temptress, DreamWeb, Chewy, Hugo 1–3, Bud Tucker, Voyeur, Labyrinth of Time, Return to Zork, Dračí Historie, Soltys, Sfinx | 3.8 MB |
+| `ScummVM-90s` | sherlock, access, tinsel, illusions | Serrated Scalpel, Amazon: Guardians of Eden, Martian Memorandum, Discworld, Duckman | 3.8 MB |
 | `ScummVM-Ringworld` | tsage | Ringworld, Return to Ringworld, Blue Force | 4.0 MB |
 | `ScummVM-MADS` | mads | Rex Nebular, Dragonsphere, Return of the Phantom | 4.4 MB |
 
@@ -26,13 +26,13 @@ Tested in FS-UAE (A1200 68020 at 14 MHz, 8 MB Fast, Kickstart 3.1) with the Conv
 
 End-user instructions (in English, ISO-8859-1 encoded in the package): [`dist-files/README-AGA.txt`](dist-files/README-AGA.txt).
 
-To prepare the games there is the **Converter** for Windows ([`convertitore/`](convertitore/README.md)): given a ZIP with the game, it recognizes the game (about 3300 versions from ScummVM's tables), picks the right executable and creates an LHA archive or an HDF disk for WinUAE with that executable already inside. It also converts audio tracks, ScummVM Tools audio (SCUMM and Flight of the Amazon Queen) and the files of the Remastered editions, and it rejects games that cannot run, stating the reason.
+To prepare the games there is the **Converter** for Windows ([`converter/`](converter/README.md)): given a ZIP with the game, it recognizes the game (about 3300 versions from ScummVM's tables), picks the right executable and creates an LHA archive or an HDF disk for WinUAE with that executable already inside. It also converts audio tracks, ScummVM Tools audio (SCUMM and Flight of the Amazon Queen) and the files of the Remastered editions, and it rejects games that cannot run, stating the reason.
 
 ## Download
 The ready-made files are on the repository's **Releases** page:
 - `ScummVM-AGA-2026.4.0.lha`: the complete package (all executables) with the Workbench icons;
 - `ScummVM-AGA-2026.4.0-ADF.zip`: 5 floppy disks of 880 KB with the hard disk installer (ScummVM and ScummVM-v7);
-- `ScummVM-AGA-2026.4.0-<group>-ADF.zip`: the additional floppies for each of the other executables (Sierra 3, Fantasy 5, Europa 3, Varie 3, Anni90 3, Ringworld 3, MADS 3), to be installed after the base ones with the same Installa program;
+- `ScummVM-AGA-2026.4.0-<group>-ADF.zip`: the additional floppies for each of the other executables (Sierra 3, Fantasy 5, Europe 3, Misc 3, 90s 3, Ringworld 3, MADS 3), to be installed after the base ones with the same Install-ScummVM program;
 - `ScummVM-AGA-Converter.exe`: the Converter for Windows (a single file, nothing to install).
 
 ## Requirements
@@ -46,15 +46,15 @@ The ready-made files are on the repository's **Releases** page:
 | Path | Contents |
 |---|---|
 | `src/backends/platform/amigaaga/` | OSystem, `main()`, timer.device, `SignalSemaphore` mutexes, dlmalloc, "slow" buffers in Chip RAM, `memcpy`/`memset` for the 68020, profiler, math ROM fix; `amigaaga-gamedefaults.cpp`: music device per engine (PCjr, PC speaker, Amiga driver) and 320-pixel SCI graphics |
-| `varianti.txt` | the executables: build folder, name, floppy set, engines, `data/` files, description |
+| `variants.txt` | the executables: build folder, name, floppy set, engines, `data/` files, description |
 | `src/backends/graphics/amigaaga/` | AGA screen, dirty tiles with content comparison, RGB332 overlay, software cursor, c2p in C and in 68020 asm |
 | `src/backends/mixer/amigaaga/` | Paula via `audio.device` from a separate process (priority 5), double buffer in Chip RAM |
 | `src/backends/events/amigaaga/` | keyboard (rawkey and keymap), relative mouse, Ctrl-C |
 | `src/backends/fs/amigaos3/` | AmigaOS 3 filesystem: Lock/Examine/ExNext, deadlock-free volume list |
 | `src/engines/scumm/smush/` | `codec37m68k.S`: decoder for codec37 videos (modes 3 and 4) in 68020 assembly |
 | `patches/` | patches to the ScummVM core: configure, `__amigaos3__` guards, Paula at the output rate, mono and without floating-point filters, hash, splash, mono audio conversion, debug channels; AGI PCjr at 11025 Hz, reduced VGA memory for Simon 2; for v7: Rebel Assault excluded, resource cache, audio buffers, iMuse at 11025 Hz, SMUSH frame skipping and frame copying, codec37/codec47 |
-| `installer/` | `installa.c`: floppy installer (LHA archive split across the floppies, lh5 decompression, ASL requesters, `Assign ScummVM:` in `S:User-Startup`; the additional floppies install into the `ScummVM:` drawer) |
-| `convertitore/` | Converter for Windows and Linux: prepares the games (ZIP → LHA and HDF disk) and creates the release files (`scummvm-aga-dist`: LHA with icons and ADF floppies) |
+| `installer/` | `install.c`: the floppy installer Install-ScummVM (LHA archive split across the floppies, lh5 decompression, ASL requesters, `Assign ScummVM:` in `S:User-Startup`; the additional floppies install into the `ScummVM:` drawer) |
+| `converter/` | Converter for Windows and Linux: prepares the games (ZIP → LHA and HDF disk) and creates the release files (`scummvm-aga-dist`: LHA with icons and ADF floppies) |
 | `tools/` | `hunk2raw.py` (hunk → image for REA), `opcheck.py` (68020 opcode check), `profile.py` (profiler, with exec function names), `ogg2wav.sh` (audio tracks) |
 | `test/` | host tests (c2p, IEEE single, `memcpy`/`memset`), 68020 tests under vamos (c2p asm), tests on the Amiga (AGA screen, float) |
 | `docs/` | REA analysis of NovaCoder's AGA_030 port and REA verification of this port and of the Kickstart |
@@ -62,10 +62,10 @@ The ready-made files are on the repository's **Releases** page:
 ## Build
 ```bash
 ./toolchain.sh work                     # extracts GCC 16 m68k-amigaos from the Docker image (without docker run)
-./build.sh work                         # downloads ScummVM 2026.4.0, applies src/ + patches, builds the executables in varianti.txt and creates the package
+./build.sh work                         # downloads ScummVM 2026.4.0, applies src/ + patches, builds the executables in variants.txt and creates the package
 ```
 The result is in `work/dist/`:
-- `ScummVM-AGA/`: the package, with the engine files in `data/` and the sources in `Sorgenti/`;
+- `ScummVM-AGA/`: the package, with the engine files in `data/` and the sources in `Source/`;
 - `ScummVM-AGA-2026.4.0.lha`: the same with the Workbench icons;
 - `ScummVM-AGA-2026.4.0-ADF.zip`: 5 floppy disks of 880 KB with the hard disk installer;
 - `ScummVM-AGA-2026.4.0-<group>-ADF.zip`: the additional floppies for each of the other executables.
@@ -150,6 +150,6 @@ GNU General Public License version 3 or later (text in [`LICENSE`](LICENSE)), li
 - the official sources to use, with their SHA-256;
 - the licenses of the third-party components.
 
-Unofficial port, not affiliated with the ScummVM team. The `.lha` package and the floppies include the corresponding sources (`Sorgenti/`).
+Unofficial port, not affiliated with the ScummVM team. The `.lha` package and the floppies include the corresponding sources (`Source/`).
 
-The work log is in `STATO.md`, the plan in `PIANO.md`.
+The work log is in `STATUS.md`, the plan in `PLAN.md`.

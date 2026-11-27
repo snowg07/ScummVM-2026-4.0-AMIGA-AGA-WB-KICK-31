@@ -24,16 +24,16 @@ together would not fit in 8 MB of Fast RAM):
   ScummVM-Fantasy   The Legend of Kyrandia 1-3, Simon the Sorcerer 1-2,
                     Elvira 1-2, Waxworks, Personal Nightmare, Inherit the
                     Earth, Flight of the Amazon Queen.
-  ScummVM-Europa    Gobliiins, Gobliins 2, Goblins 3, Ween, Bargon Attack,
+  ScummVM-Europe    Gobliiins, Gobliins 2, Goblins 3, Ween, Bargon Attack,
                     Fascination, Lost in Time, Inca 2, Geisha (Coktel);
                     Future Wars, Operation Stealth, Cruise for a Corpse
                     (Delphine); Nippon Safes; Teen Agent; Drascula.
-  ScummVM-Varie     Beneath a Steel Sky, Lure of the Temptress, DreamWeb,
+  ScummVM-Misc      Beneath a Steel Sky, Lure of the Temptress, DreamWeb,
                     Chewy, Hugo 1-3, Bud Tucker in Double Trouble, Voyeur,
                     The Labyrinth of Time (DOS), Return to Zork, The
                     Manhole, Leather Goddesses of Phobos 2, Draci
                     Historie, Soltys, Sfinx.
-  ScummVM-Anni90    The Lost Files of Sherlock Holmes: The Case of the
+  ScummVM-90s       The Lost Files of Sherlock Holmes: The Case of the
                     Serrated Scalpel; Amazon: Guardians of Eden, Martian
                     Memorandum, Noctropolis; Discworld; Duckman.
   ScummVM-Ringworld Ringworld, Return to Ringworld, Blue Force.
@@ -47,7 +47,7 @@ Lands of Lore and Eye of the Beholder are not included. The Converter
 recognizes these games and tells you why they cannot run.
 
 You do not need to know which executable to use: the Converter picks it
-by itself and links it to the game's "Gioca" icon ("Gioca" means "Play").
+by itself and links it to the game's "Play" icon.
 
 
 REQUIREMENTS
@@ -77,23 +77,23 @@ For Full Throttle and The Dig:
 INSTALLATION
 ------------
 From floppies (ScummVM-AGA-2026.4.0-ADF.zip, 5 floppies of 880 KB): boot
-Workbench from the hard disk, insert floppy 1 and open the "Installa"
-icon. Choose the drawer in which to create ScummVM-AGA and insert the
-other floppies when AmigaDOS asks for them. At the end the installer can
-add "Assign ScummVM: <drawer>" to S:User-Startup; this is needed by the
-"Gioca" icons of the games prepared with the Converter (see below).
-These floppies contain ScummVM and ScummVM-v7.
+Workbench from the hard disk, insert floppy 1 and open the
+"Install-ScummVM" icon. Choose the drawer in which to create ScummVM-AGA
+and insert the other floppies when AmigaDOS asks for them. At the end the
+installer can add "Assign ScummVM: <drawer>" to S:User-Startup; this is
+needed by the "Play" icons of the games prepared with the Converter (see
+below). These floppies contain ScummVM and ScummVM-v7.
 
 The other executables have their own add-on floppies, to be installed
 after the base ones, and only if you need them:
   ScummVM-AGA-2026.4.0-Sierra-ADF.zip      ScummVM-Sierra     (3 floppies)
   ScummVM-AGA-2026.4.0-Fantasy-ADF.zip     ScummVM-Fantasy    (5 floppies)
-  ScummVM-AGA-2026.4.0-Europa-ADF.zip      ScummVM-Europa     (3 floppies)
-  ScummVM-AGA-2026.4.0-Varie-ADF.zip       ScummVM-Varie      (3 floppies)
-  ScummVM-AGA-2026.4.0-Anni90-ADF.zip      ScummVM-Anni90     (3 floppies)
+  ScummVM-AGA-2026.4.0-Europe-ADF.zip      ScummVM-Europe     (3 floppies)
+  ScummVM-AGA-2026.4.0-Misc-ADF.zip        ScummVM-Misc       (3 floppies)
+  ScummVM-AGA-2026.4.0-90s-ADF.zip         ScummVM-90s        (3 floppies)
   ScummVM-AGA-2026.4.0-Ringworld-ADF.zip   ScummVM-Ringworld  (3 floppies)
   ScummVM-AGA-2026.4.0-MADS-ADF.zip        ScummVM-MADS       (3 floppies)
-Same procedure: floppy 1, "Installa" icon. The installer finds the
+Same procedure: floppy 1, "Install-ScummVM" icon. The installer finds the
 ScummVM-AGA drawer through the ScummVM: assign (or asks you for it) and
 adds the executable there, with its files in the data/ drawer.
 
@@ -107,7 +107,7 @@ CompactFlash, from another disk or (under emulation) from an HDF file.
 STARTING
 --------
 The easiest way is the Converter (see below). By hand: copy the files of
-each game into a drawer of its own, for example Work:Giochi/DOTT/
+each game into a drawer of its own, for example Work:Games/DOTT/
 (TENTACLE.000, TENTACLE.001, MONSTER.SOU, ...) and use the executable of
 its group (see the table at the beginning). For Full Throttle and The Dig
 use ScummVM-v7.
@@ -119,13 +119,13 @@ From Workbench:
 - double-click ScummVM: it opens the launcher;
 - to start a game straight away: select the game's drawer, hold down
   Shift and double-click the ScummVM icon; or create a project icon in
-  the game's drawer with ScummVM as its default tool (this is the "Gioca"
+  the game's drawer with ScummVM as its default tool (this is the "Play"
   icon that the Converter creates).
 
 From the Shell:
      cd Work:ScummVM-AGA
      ScummVM                                  (opens the launcher)
-     ScummVM --path=Work:Giochi/DOTT --auto-detect   (starts the game now)
+     ScummVM --path=Work:Games/DOTT --auto-detect    (starts the game now)
 The program manages its stack by itself: the Stack command is not needed.
 From the Shell you can also quit by pressing Ctrl-C.
 
@@ -143,7 +143,7 @@ drag into its window the ZIP (or the folder) with the game's files, just
 as you bought or downloaded it. The program:
 - recognizes the game (about 3300 versions, from the ScummVM tables) and
   picks the right executable;
-- creates <game>.lha, the game's drawer with the "Gioca" icon, to be
+- creates <game>.lha, the game's drawer with the "Play" icon, to be
   extracted on the Amiga (it needs ScummVM-AGA installed with that
   executable, and the ScummVM: assign), and/or <game>.hdf, a hard disk
   for WinUAE or Amiga Forever with the executable already inside;
@@ -295,14 +295,14 @@ something within the first two and a half minutes.
                  CD version: starts with Italian subtitles (speech
                  rebuilt by the Converter); Inherit the Earth (Amiga
                  AGA): graphics; The Legend of Kyrandia: starts.
-  ScummVM-Europa Future Wars and Operation Stealth (Amiga): music;
+  ScummVM-Europe Future Wars and Operation Stealth (Amiga): music;
                  Gobliiins (Amiga and DOS): sound; Nippon Safes (Amiga
                  and DOS): starts, language menu including Italian;
                  Teen Agent: sound; Drascula with the audio tracks: music.
-  ScummVM-Varie  Beneath a Steel Sky, Lure of the Temptress: start
+  ScummVM-Misc   Beneath a Steel Sky, Lure of the Temptress: start
                  (AdLib music); DreamWeb, Hugo, Bud Tucker, Soltys,
                  Return to Zork, Voyeur: sound; Sfinx: starts.
-  ScummVM-Anni90 Sherlock Holmes: Serrated Scalpel, Amazon, Discworld:
+  ScummVM-90s    Sherlock Holmes: Serrated Scalpel, Amazon, Discworld:
                  start (AdLib/MIDI music); Duckman: sound.
   ScummVM-Ringworld Ringworld: starts.
   ScummVM-MADS   Rex Nebular: starts, with the PC speaker.
@@ -324,16 +324,16 @@ LICENSE AND SOURCES
 ScummVM is copyrighted by its developers (see COPYRIGHT and AUTHORS) and
 is free software distributed under the GNU GPL version 3 or later (see
 COPYING). This port is distributed under the same license too; the
-changes and the new files are copyright 2026 Danny Ghost. In Sorgenti/,
+changes and the new files are copyright 2026 Danny Ghost. In Source/,
 NOTICE.md lists the changes to ScummVM and the licenses of the
 third-party components.
 
-The corresponding sources are included in the Sorgenti/ folder:
+The corresponding sources are included in the Source/ drawer:
 - patches/ : changes to the ScummVM 2026.4.0 code;
 - src/     : the AmigaOS 3 AGA backend;
-- installer/ : Installa, the installer program on the floppies;
-- varianti.txt : the executables, their engines and their floppies;
-- convertitore/ : the Converter, with the Windows user interface and the
+- installer/ : Install-ScummVM, the installer program on the floppies;
+- variants.txt : the executables, their engines and their floppies;
+- converter/ : the Converter, with the Windows user interface and the
   audio decoding libraries (third_party/);
 - build.sh and toolchain.sh : rebuild these executables starting from the
   official ScummVM 2026.4.0 sources:

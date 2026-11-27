@@ -511,8 +511,8 @@ static void removeMathFixAtExit() {
 static void amigaTerminate() {
 	static bool inside = false;
 	snprintf(s_lastErrorMessage, sizeof(s_lastErrorMessage), "%s",
-			 "ScummVM si \xe8 fermato: memoria insufficiente.\n"
-			 "Chiudi altri programmi o aggiungi Fast RAM.");
+			 "ScummVM stopped: out of memory.\n"
+			 "Close other programs or add Fast RAM.");
 	if (!inside && g_system) {
 		inside = true;
 		g_system->fatalError();		// does not return
@@ -531,7 +531,7 @@ int main(int argc, char *argv[]) {
 
 	// Started from Workbench: libnix passes argc == 0 and the WBStartup
 	// message as argv, which ScummVM's command line parser must not see.
-	// A project icon whose default tool is ScummVM (like the "Gioca" icon
+	// A project icon whose default tool is ScummVM (like the "Play" icon
 	// made by the converter), or a game drawer dropped on ScummVM's icon,
 	// starts the game in that drawer: --path=<drawer> --auto-detect.
 	static char progName[] = "ScummVM";

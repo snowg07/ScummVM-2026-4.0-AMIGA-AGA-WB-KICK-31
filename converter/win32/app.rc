@@ -1,0 +1,30 @@
+/* ScummVM-AGA Converter - Windows resources */
+#include <windows.h>
+#include "resource.h"
+
+IDI_APP ICON "app.ico"
+1 RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 2026,4,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "FileDescription", "ScummVM-AGA Converter: adventure games for ScummVM on AGA Amigas"
+			VALUE "FileVersion", "1.0"
+			VALUE "ProductName", "ScummVM-AGA Converter"
+			VALUE "ProductVersion", "2026.4.0"
+			VALUE "LegalCopyright", "GNU GPL v3 or later"
+			VALUE "OriginalFilename", "ScummVM-AGA-Converter.exe"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0409, 1200
+	END
+END
