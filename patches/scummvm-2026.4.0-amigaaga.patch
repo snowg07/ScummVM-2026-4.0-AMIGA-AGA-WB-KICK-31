@@ -1,0 +1,1691 @@
+diff --git a/Makefile.common b/Makefile.common
+index 12074f25..84086e1e 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -274,6 +274,11 @@ ifdef AMIGAOS
+ AMIGA_DATE = $(shell gdate '+%d.%m.%Y')
+ VERFLAGS += -DAMIGA_DATE=\"$(AMIGA_DATE)\"
+ endif
++ifeq ($(BACKEND),amigaaga)
++# AmigaOS 3 needs the date in a specific format for the version cookie.
++AMIGA_DATE = $(shell date +"%-d.%-m.%Y")
++VERFLAGS += -DAMIGA_DATE=\"$(AMIGA_DATE)\"
++endif
+ ifdef MORPHOS
+ # MorphOS needs the date in a specific format for the version cookie.
+ AMIGA_DATE = $(shell date +"%-d.%-m.%Y")
+diff --git a/audio/mods/paula.cpp b/audio/mods/paula.cpp
+index e5f64852..ab72756a 100644
+--- a/audio/mods/paula.cpp
++++ b/audio/mods/paula.cpp
+@@ -41,10 +41,37 @@
+ 
+ namespace Audio {
+ 
++#ifdef AMIGAAGA
++// AmigaOS 3 AGA port (68020, soft-float, mono mixer at 11025 Hz): the
++// players ask for 44100 Hz stereo, four times the work for nothing. Mix at
++// the output rate in mono and without the float filters. The interrupt
++// period is counted in output samples, so it is scaled with the rate to
++// keep the tempo (the players otherwise use getRate()).
++static int paulaRate(int rate) {
++	const int out = (int)g_system->getMixer()->getOutputRate();
++	return (out > 0 && out < rate) ? out : rate;
++}
++static uint paulaInterruptFreq(uint interruptFreq, int rate) {
++	if (!interruptFreq)
++		return 0;
++	const uint scaled = (uint)(((uint64)interruptFreq * (uint)paulaRate(rate) + (uint)rate / 2) / (uint)rate);
++	return scaled ? scaled : 1;
++}
++#define PAULA_STEREO(s) false
++#define PAULA_FILTER(f) kFilterModeNone
++#else
++#define paulaRate(r) (r)
++#define paulaInterruptFreq(f, r) (f)
++#define PAULA_STEREO(s) (s)
++#define PAULA_FILTER(f) (f)
++#endif
++
+ Paula::Paula(bool stereo, int rate, uint interruptFreq, FilterMode filterMode, int periodScaleDivisor) :
+-		_stereo(stereo), _rate(rate), _periodScale((double)kPalPaulaClock / (rate * periodScaleDivisor)), _intFreq(interruptFreq), _mutex(g_system->getMixer()->mutex()) {
++		_stereo(PAULA_STEREO(stereo)), _rate(paulaRate(rate)), _periodScale((double)kPalPaulaClock / (paulaRate(rate) * periodScaleDivisor)),
++		_intFreq(paulaInterruptFreq(interruptFreq, rate)), _mutex(g_system->getMixer()->mutex()) {
+ 
+-	_filterState.mode      = filterMode;
++	rate = _rate;
++	_filterState.mode      = PAULA_FILTER(filterMode);
+ 	_filterState.ledFilter = false;
+ 	filterResetState();
+ 
+@@ -161,7 +188,12 @@ template<bool stereo>
+ inline int mixBuffer(int16 *&buf, const int8 *data, Paula::Offset &offset, frac_t rate, int neededSamples, uint bufSize, byte volume, byte panning, Paula::FilterState &filterState, int voice) {
+ 	int samples;
+ 	for (samples = 0; samples < neededSamples && offset.int_off < bufSize; ++samples) {
++#ifdef AMIGAAGA
++		// No filters here (kFilterModeNone): skip the call, one per voice and sample
++		const int32 tmp = ((int32) data[offset.int_off]) * volume;
++#else
+ 		const int32 tmp = filter(((int32) data[offset.int_off]) * volume, filterState, voice);
++#endif
+ 		if (stereo) {
+ 			*buf++ += (tmp * (255 - panning)) >> 7;
+ 			*buf++ += (tmp * (panning)) >> 7;
+diff --git a/audio/mods/paula.h b/audio/mods/paula.h
+index d5bc138c..c6cbb7c3 100644
+--- a/audio/mods/paula.h
++++ b/audio/mods/paula.h
+@@ -54,7 +54,9 @@ public:
+ 		kFilterModeA500,
+ 		kFilterModeA1200,
+ 
+-#if defined(__DS__)
++#if defined(__DS__) || (defined(__m68k__) && !defined(__HAVE_68881__))
++		// The A500/A1200 filters run float maths per sample: far too slow
++		// with soft-float on a 68020 (AmigaOS 3 AGA port)
+ 		kFilterModeDefault = kFilterModeNone
+ #else
+ 		kFilterModeDefault = kFilterModeA1200
+diff --git a/audio/rate.cpp b/audio/rate.cpp
+index 581c2d95..d00cca8e 100644
+--- a/audio/rate.cpp
++++ b/audio/rate.cpp
+@@ -151,6 +151,21 @@ void RateConverter_Impl<inStereo, outStereo, reverseStereo>::writeFrame(st_sampl
+ 	if (volL | volR) {
+ 		st_sample_t outL, outR;
+ 
++#ifdef AMIGAAGA
++		// Mono in, mono out (the Amiga mixer): one 16x16 bit multiply
++		// instead of two 32 bit multiplies and divisions per sample
++		if (!inStereo && !outStereo) {
++			st_sample_t monoOut;
++			if (volL == Audio::Mixer::kMaxMixerVolume && volR == Audio::Mixer::kMaxMixerVolume)
++				monoOut = inL;
++			else
++				monoOut = ((int32)inL * (int16)((int)volL_val + (int)volR_val)) >> 9;
++			processSample<mixMode>(outBuffer[0], monoOut);
++			outBuffer += 1;
++			return;
++		}
++#endif
++
+ 		if (volL != 0) {
+ 			if (volL != Audio::Mixer::kMaxMixerVolume)
+ 				outL = (inL * (int)volL_val) / Audio::Mixer::kMaxMixerVolume;
+diff --git a/backends/module.mk b/backends/module.mk
+index 02a21d2f..bd457965 100644
+--- a/backends/module.mk
++++ b/backends/module.mk
+@@ -428,6 +428,17 @@ MODULE_OBJS += \
+ 	plugins/3ds/3ds-provider.o
+ endif
+ 
++ifeq ($(BACKEND),amigaaga)
++MODULE_OBJS += \
++	events/amigaaga/amigaaga-events.o \
++	fs/amigaos3/amigaos3-fs.o \
++	fs/amigaos3/amigaos3-fs-factory.o \
++	graphics/amigaaga/amigaaga-graphics.o \
++	graphics/amigaaga/amigaaga-c2p.o \
++	graphics/amigaaga/amigaaga-c2p-020.o \
++	mixer/amigaaga/amigaaga-mixer.o
++endif
++
+ ifeq ($(BACKEND),atari)
+ MODULE_OBJS += \
+ 	audiocd/atari/atari-audiocd.o \
+diff --git a/base/version.cpp b/base/version.cpp
+index 026a7b60..ab6e1bb8 100644
+--- a/base/version.cpp
++++ b/base/version.cpp
+@@ -55,7 +55,7 @@
+  * to properly work in exports (i.e. release tar balls etc.).
+  */
+ const char gScummVMVersion[] = SCUMMVM_VERSION SCUMMVM_REVISION;
+-#if defined(__amigaos4__) || defined(__MORPHOS__)
++#if defined(__amigaos4__) || defined(__MORPHOS__) || defined(__amigaos3__)
+ static const char *version_cookie __attribute__((used)) = "$VER: ScummVM " SCUMMVM_VERSION SCUMMVM_REVISION " (" AMIGA_DATE ")";
+ #endif
+ const char gScummVMCompiler[] = ""
+diff --git a/common/compression/unarj.cpp b/common/compression/unarj.cpp
+index ce182a84..99d164e6 100644
+--- a/common/compression/unarj.cpp
++++ b/common/compression/unarj.cpp
+@@ -38,8 +38,16 @@ namespace Common {
+ #define ARJ_UCHAR_MAX 255
+ #define ARJ_CHAR_BIT 8
+ 
++#ifdef AMIGAAGA
++// AmigaOS 3 AGA port: every entry of an archive keeps its header in memory,
++// 2.6 KB with these buffers (3 MB for Drascula's 1145 files). The comment
++// is never used and the names are short.
++#define ARJ_COMMENT_MAX 1
++#define ARJ_FILENAME_MAX 128
++#else
+ #define ARJ_COMMENT_MAX 2048
+ #define ARJ_FILENAME_MAX 512
++#endif
+ 
+ #define ARJ_CODE_BIT 16
+ #define ARJ_THRESHOLD 3
+diff --git a/common/debug.cpp b/common/debug.cpp
+index 0f81cf68..5e3ba3f8 100644
+--- a/common/debug.cpp
++++ b/common/debug.cpp
+@@ -164,8 +164,13 @@ bool DebugManager::isDebugChannelEnabled(uint32 channel, bool enforce) {
+ 	// Debug level 11 turns on all special debug level messages
+ 	if (gDebugLevel == 11 && enforce == false)
+ 		return true;
+-	else
+-		return (_debugChannelsEnabled.contains(channel) && _debugChannelsEnabled[channel] == true);
++#ifdef AMIGAAGA
++	// No channel was ever enabled or disabled (the usual case): skip the two
++	// hash lookups. SCUMM tests a channel at every script variable access.
++	if (_debugChannelsEnabled.empty())
++		return false;
++#endif
++	return (_debugChannelsEnabled.contains(channel) && _debugChannelsEnabled[channel] == true);
+ }
+ 
+ void DebugManager::addDebugChannels(const DebugChannelDef *channels) {
+diff --git a/common/hashmap.cpp b/common/hashmap.cpp
+index 61bbf7a8..1ebd7248 100644
+--- a/common/hashmap.cpp
++++ b/common/hashmap.cpp
+@@ -40,12 +40,18 @@ uint hashit(const char *p) {
+ }
+ 
+ // Like hashit, but converts every char to lowercase before hashing.
++// ASCII lowercase, same result as tolower() in the "C" locale but inline:
++// a libc call per character is very slow on small CPUs (e.g. 68020)
++static inline byte asciiToLower(byte c) {
++	return (c >= 'A' && c <= 'Z') ? (byte)(c | 0x20) : c;
++}
++
+ uint hashit_lower(const char *p) {
+-	uint hash = tolower(*p) << 7;
++	uint hash = asciiToLower(*p) << 7;
+ 	byte c;
+ 	int size = 0;
+ 	while ((c = *p++)) {
+-		hash = (1000003 * hash) ^ tolower(c);
++		hash = (1000003 * hash) ^ asciiToLower(c);
+ 		size++;
+ 	}
+ 	return hash ^ size;
+diff --git a/common/keyboard.h b/common/keyboard.h
+index b3bb54eb..9e3f18a7 100644
+--- a/common/keyboard.h
++++ b/common/keyboard.h
+@@ -24,7 +24,7 @@
+ 
+ #include "common/scummsys.h"
+ 
+-#if defined(__amigaos4__) || defined(__MORPHOS__)
++#if defined(__amigaos4__) || defined(__MORPHOS__) || defined(__amigaos3__)
+ 	// KEYCODE_LESS and KEYCODE_GREATER are already defined in AmigaOS and MorphOS,
+ 	// inside "include/include_h/intuition/intuition.h" (fixes bug #5532)
+ 	#if defined(KEYCODE_LESS) && defined(KEYCODE_GREATER)
+diff --git a/common/path.cpp b/common/path.cpp
+index bb3bccee..1c377bae 100644
+--- a/common/path.cpp
++++ b/common/path.cpp
+@@ -1240,7 +1240,7 @@ String Path::toConfig() const {
+ 			return toString(Path::kNativeSeparator);
+ 		}
+ 	}
+-#elif defined(__3DS__) || defined(__amigaos4__) || defined(__MINT__) || defined(__DS__) || defined(__MORPHOS__) || defined(NINTENDO_SWITCH) || defined(__PSP__) || defined(PSP2) || defined(RISCOS) || defined(__WII__) || defined(WIN32)
++#elif defined(__3DS__) || defined(__amigaos4__) || defined(__amigaos3__) || defined(__MINT__) || defined(__DS__) || defined(__MORPHOS__) || defined(NINTENDO_SWITCH) || defined(__PSP__) || defined(PSP2) || defined(RISCOS) || defined(__WII__) || defined(WIN32)
+ 	// For all platforms making use of : as a drive separator, avoid useless punycoding
+ 	if (!isEscaped()) {
+ 		// If we are escaped, we have forbidden characters which must be encoded
+diff --git a/configure b/configure
+index ff45575d..9d313bac 100755
+--- a/configure
++++ b/configure
+@@ -941,7 +941,7 @@ Usage: $0 [OPTIONS]...
+ 
+ Configuration:
+   -h, --help               display this help and exit
+-  --backend=BACKEND        backend to build (3ds, atari, android, dc, ds, ios7,
++  --backend=BACKEND        backend to build (3ds, amigaaga, atari, android, dc, ds, ios7,
+                            maemo, n64, null, opendingux, openpandora, psp, psp2,
+                            samsungtv, sdl, switch, wii) [sdl]
+ 
+@@ -1876,6 +1876,11 @@ kos32)
+ 	_host_cpu=i686
+ 	_host_alias=kos32
+ 	;;
++m68k-amigaos*)
++	_host_os=amigaos3
++	_host_cpu=m68k
++	_host_alias=m68k-amigaos
++	;;
+ m68k-atari-mintelf*)
+ 	_host_os=mintelf
+ 	_host_cpu=m68k
+@@ -3009,6 +3014,11 @@ case $_host_os in
+ 		append_var LDFLAGS "-specs=3dsx.specs -lctru"
+ 		append_var LIBS "-lcitro3d -lctru"
+ 		;;
++	amigaos3)
++		# Classic AmigaOS 3.x on m68k (native AGA backend, see the
++		# m68k-amigaos* cross-compile section below)
++		append_var CXXFLAGS "-Wno-format"
++		;;
+ 	amigaos*)
+ 		_port_mk="backends/platform/sdl/amigaos/amigaos.mk"
+ 		add_line_to_config_mk 'AMIGAOS = 1'
+@@ -3904,6 +3914,58 @@ if test -n "$_host"; then
+ 			add_line_to_config_mk 'KOS32_SDK_DIR = '"${KOS32_SDK_DIR}"
+ 			_port_mk="backends/platform/sdl/kolibrios/kolibrios.mk"
+ 			;;
++		m68k-amigaos*)
++			append_var DEFINES "-DSCUMM_OPTIMISED_CODE"
++			append_var DEFINES "-DDISABLE_DOSBOX_OPL"
++			# Optimise for size: the executable lives in the (scarce) fast RAM.
++			# Hot files get -O2 back in backends/platform/amigaaga/amigaaga.mk
++			_optimization_level=-Os
++
++			if test "$_optimizations" = "yes"; then
++				append_var CXXFLAGS "-fomit-frame-pointer"
++			fi
++
++			if test "$_release_build" = "yes"; then
++				append_var DEFINES  "-DNDEBUG"
++				append_var DEFINES  "-DDISABLE_TEXT_CONSOLE"
++				append_var DEFINES  "-DREDUCE_MEMORY_USAGE"
++			fi
++
++			_sdlnet=no
++			_libcurl=no
++			_enet=no
++			_flac=no
++			_alsa=no
++			_seq_midi=no
++			_sndio=no
++			_timidity=no
++			_mpeg2=no
++			_a52=no
++			_vpx=no
++			_faad=no
++			_fluidsynth=no
++			_fluidlite=no
++			_sonivox=no
++			_opengl_mode=none
++			_tinygl=no
++			_tts=no
++			_fribidi=no
++			_discord=no
++			_text_console=yes
++			_mt32emu=no
++			_lua=no
++			_build_hq_scalers=no
++			_cloud=no
++			_curl=no
++			_translation=no
++			_sid_audio=no
++			_nuked_opl=no
++			_imgui=no
++			_dialogs=no
++			_detection_features_full=no
++
++			_port_mk="backends/platform/amigaaga/amigaaga.mk"
++			;;
+ 		m68k-atari-mint*)
+ 			# auto -> yes (overriden by $_release_build = yes)
+ 			#if test "$_debug_build" = "no"; then
+@@ -4278,6 +4340,41 @@ case $_backend in
+ 			_sdlnet=no
+ 		fi
+ 		;;
++	amigaaga)
++		append_var DEFINES "-DAMIGAAGA"
++		append_var DEFINES "-DDISABLE_FANCY_THEMES"
++		# No eager creation of the engines' help dialogs: the GUI theme is
++		# then only loaded when the ScummVM menu is opened (it takes many
++		# seconds on a 68020)
++		append_var DEFINES "-DDISABLE_HELP"
++		# FT/The Dig builds: leave Rebel Assault 1/2 out (~360 KB of code)
++		append_var DEFINES "-DDISABLE_SCUMM_REBEL"
++		add_line_to_config_mk 'DISABLE_SCUMM_REBEL = 1'
++		# 68020 asm: codec37 (Full Throttle and The Dig demo movies), and the
++		# m68k text compositing written for the Atari port. (Its costume
++		# decoders, USE_M68K_COSTUME_ASM, are not faster than the C at -O2.)
++		define_in_config_if_yes yes "USE_M68K_SMUSH_ASM"
++		define_in_config_if_yes yes "USE_M68K_GFX_ASM"
++		# Amiga hunk objects: keep the assembler's local constants (struct
++		# offsets, stack frame layouts) out of the global symbol table
++		append_var ASFLAGS "-Wa,--strip-local-absolute"
++		append_var DEFINES "-DDISABLE_NES_APU"
++		_ogg=no
++		_vorbis=no
++		_tremor=no
++		_mad=no
++		_jpeg=no
++		_png=no
++		_gif=no
++		_theoradec=no
++		_readline=no
++		_freetype2=no
++		_libmikmod=no
++		_libopenmpt=no
++		_libmpcdec=no
++		_build_scalers=no
++		_build_aspect=no
++		;;
+ 	atari)
+ 		append_var DEFINES "-DATARI"
+ 		define_in_config_if_yes yes "USE_M68K_COSTUME_ASM"
+@@ -7846,6 +7943,8 @@ case $_host_os in
+ 		# Remove ctru from LDFLAGS: it was added for configure checks
+ 		LDFLAGS=$(echo "$LDFLAGS" | sed -e 's/ -lctru//')
+ 		;;
++	amigaos3)
++		;;
+ 	amigaos*)
+ 		# In release mode use LTO to improve performance
+ 		if test "$_release_build" = yes; then
+diff --git a/engines/access/access.cpp b/engines/access/access.cpp
+index 577a43e5..9f7afbe6 100644
+--- a/engines/access/access.cpp
++++ b/engines/access/access.cpp
+@@ -225,7 +225,7 @@ Common::Error AccessEngine::run() {
+ 	if (ConfMan.hasKey("language"))
+ 		_lang = Common::parseLanguage(ConfMan.get("language"));
+ 	else
+-		_lang = getLanguage();
++		_lang = _gameDescription->desc.language;	// getLanguage() returns _lang itself (UNK_LANG here)
+ 
+ 	_res = Resources::init(this);
+ 	Common::U32String errorMessage;
+diff --git a/engines/agi/sound_pcjr.h b/engines/agi/sound_pcjr.h
+index 2164f155..9eb4962c 100644
+--- a/engines/agi/sound_pcjr.h
++++ b/engines/agi/sound_pcjr.h
+@@ -28,7 +28,12 @@ namespace Agi {
+ 
+ #define CHAN_MAX 4
+ 
++#ifdef AMIGAAGA
++// AmigaOS 3 AGA port: generate at the mixer rate (11025 Hz), no resampling
++#define SAMPLE_RATE 11025
++#else
+ #define SAMPLE_RATE 22050
++#endif
+ 
+ enum GenType {
+ 	kGenSilence,
+@@ -91,7 +96,7 @@ public:
+ 
+ 	int getRate() const override {
+ 		// FIXME: Ideally, we should use _sampleRate.
+-		return 22050;
++		return SAMPLE_RATE;
+ 	}
+ 
+ private:
+diff --git a/engines/agos/agos.cpp b/engines/agos/agos.cpp
+index 7dda20f2..6d41e833 100644
+--- a/engines/agos/agos.cpp
++++ b/engines/agos/agos.cpp
+@@ -809,7 +809,9 @@ void AGOSEngine_Simon2::setupGame() {
+ 	_tableIndexBase = 1580 / 4;
+ 	_textIndexBase = 1500 / 4;
+ 	_numVideoOpcodes = 75;
+-#if defined(__DS__)
++#if defined(__DS__) || defined(AMIGAAGA)
++	// AmigaOS 3 AGA port: as on the DS, 2 MB of VGA memory is too much
++	// for an A1200 with 8 MB of Fast RAM
+ 	_vgaMemSize = 1300000;
+ #else
+ 	_vgaMemSize = 2000000;
+diff --git a/engines/dgds/decompress.cpp b/engines/dgds/decompress.cpp
+index a9aea69f..92620c8e 100644
+--- a/engines/dgds/decompress.cpp
++++ b/engines/dgds/decompress.cpp
+@@ -63,7 +63,14 @@ LzwDecompressor::LzwDecompressor() {
+ }
+ 
+ void LzwDecompressor::reset() {
++#ifdef AMIGAAGA
++	// Only the lengths matter (the bytes past them are never read): no
++	// memset of the whole table at every resource
++	for (uint32 code = 0; code < kCodeTableSize; code++)
++		_codeTable[code].len = 0;
++#else
+ 	memset(&_codeTable, 0, sizeof(_codeTable));
++#endif
+ 
+ 	for (uint32 code = 0; code < 256; code++) {
+ 		_codeTable[code].len = 1;
+diff --git a/engines/dgds/decompress.h b/engines/dgds/decompress.h
+index 80c6d430..8a1aac45 100644
+--- a/engines/dgds/decompress.h
++++ b/engines/dgds/decompress.h
+@@ -45,10 +45,17 @@ protected:
+ 	uint32 getCode(uint32 totalBits, Common::SeekableReadStream &input);
+ 
+ private:
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: 12-bit codes write at most entry 0x1000, so
++	// 0x1001 entries (1 MB) instead of 0x4000 (4.2 MB of an 8 MB Amiga)
++	static const uint kCodeTableSize = 0x1001;
++#else
++	static const uint kCodeTableSize = 0x4000;
++#endif
+ 	struct {
+ 		byte str[256];
+ 		uint8 len;
+-	} _codeTable[0x4000];
++	} _codeTable[kCodeTableSize];
+ 
+ 	byte _codeCur[256];
+ 
+diff --git a/engines/engine.cpp b/engines/engine.cpp
+index 8c55932d..8e647763 100644
+--- a/engines/engine.cpp
++++ b/engines/engine.cpp
+@@ -444,7 +444,9 @@ int initGraphicsAny(const Graphics::ModeWithFormatList &modes, int start) {
+ 
+ 		gfxError = g_system->endGFXTransaction();
+ 
+-		if (!splash && !GUI::GuiManager::instance()._launched)
++		// Do not create the GUI (and load its theme, slow on small systems)
++		// just to check this flag: without a GUI there was no launcher
++		if (!splash && !(GUI::GuiManager::hasInstance() && GUI::GuiManager::instance()._launched))
+ 			splashScreen();
+ 
+ 		if (gfxError == OSystem::kTransactionSuccess)
+@@ -504,7 +506,7 @@ void initGraphics3d(int width, int height) {
+ 		g_system->initSize(width, height);
+ 	OSystem::TransactionError gfxError = g_system->endGFXTransaction();
+ 
+-	if (!splash && !GUI::GuiManager::instance()._launched) {
++	if (!splash && !(GUI::GuiManager::hasInstance() && GUI::GuiManager::instance()._launched)) {
+ 		Common::Event event;
+ 		(void)g_system->getEventManager()->pollEvent(event);
+ 		splashScreen();
+diff --git a/engines/lure/sound.cpp b/engines/lure/sound.cpp
+index e236be2f..3456e8d6 100644
+--- a/engines/lure/sound.cpp
++++ b/engines/lure/sound.cpp
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "lure/sound.h"
++#include "audio/mididrv_ms.h"
+ #include "lure/game.h"
+ #include "lure/lure.h"
+ #include "lure/memory.h"
+@@ -50,12 +51,17 @@ SoundManager::SoundManager() {
+ 	_paused = false;
+ 
+ 	MidiDriver::DeviceHandle dev = MidiDriver::detectDevice(MDT_MIDI | MDT_ADLIB | MDT_PREFER_MT32);
+-	_isRoland = MidiDriver::getMusicType(dev) != MT_ADLIB;
+-	_nativeMT32 = ((MidiDriver::getMusicType(dev) == MT_MT32) || ConfMan.getBool("native_mt32"));
++	const MusicType musicType = MidiDriver::getMusicType(dev);
++	// No music device ("No music" or no MIDI/AdLib): a silent driver. The
++	// MT-32 driver used to be chosen and error()ed without a MIDI device.
++	_isRoland = musicType != MT_ADLIB && musicType != MT_NULL;
++	_nativeMT32 = ((musicType == MT_MT32) || ConfMan.getBool("native_mt32"));
+ 
+ 	Common::fill(_sourcesInUse, _sourcesInUse + LURE_MAX_SOURCES, false);
+ 
+-	if (_isRoland) {
++	if (musicType == MT_NULL) {
++		_driver = new MidiDriver_NULL_Multisource();
++	} else if (_isRoland) {
+ 		_driver = _mt32Driver = new MidiDriver_MT32GM(MT_MT32);
+ 	} else {
+ 		_driver = new MidiDriver_ADLIB_Lure();
+diff --git a/engines/scumm/imuse_digi/dimuse_defs.h b/engines/scumm/imuse_digi/dimuse_defs.h
+index d0d900d1..ec6160ab 100644
+--- a/engines/scumm/imuse_digi/dimuse_defs.h
++++ b/engines/scumm/imuse_digi/dimuse_defs.h
+@@ -37,8 +37,26 @@ namespace Scumm {
+ 
+ #define DIMUSE_LARGE_FADES    1
+ #define DIMUSE_SMALL_FADES    4
++#ifdef AMIGAAGA
++// AmigaOS 3 AGA: big sound buffers are only read at audio rate, they go to
++// chip RAM first so that fast RAM stays free for video (see amigaaga-slowmem.h)
++#include "backends/platform/amigaaga/amigaaga-slowmem.h"
++#define DIMUSE_AUDIO_BUF_ALLOC(size) amigaSlowAlloc(size)
++#define DIMUSE_AUDIO_BUF_FREE(ptr) amigaSlowFree(ptr)
++#else
++#define DIMUSE_AUDIO_BUF_ALLOC(size) malloc(size)
++#define DIMUSE_AUDIO_BUF_FREE(ptr) free(ptr)
++#endif
++
++#ifdef AMIGAAGA
++// AmigaOS 3 AGA (8 MB machines): half-sized crossfade buffers (-263 KB).
++// Longer fades are clamped by dispatchAllocateFade(), i.e. just shortened.
++#define DIMUSE_LARGE_FADE_DIM 176400
++#define DIMUSE_SMALL_FADE_DIM 22050
++#else
+ #define DIMUSE_LARGE_FADE_DIM 350000
+ #define DIMUSE_SMALL_FADE_DIM 44100
++#endif
+ 
+ #define DIMUSE_BASE_SAMPLERATE 22050
+ #define DIMUSE_BASE_FEEDSIZE   512
+diff --git a/engines/scumm/imuse_digi/dimuse_dispatch.cpp b/engines/scumm/imuse_digi/dimuse_dispatch.cpp
+index ab57dd9d..f2b14f27 100644
+--- a/engines/scumm/imuse_digi/dimuse_dispatch.cpp
++++ b/engines/scumm/imuse_digi/dimuse_dispatch.cpp
+@@ -25,7 +25,7 @@
+ namespace Scumm {
+ 
+ int IMuseDigital::dispatchInit() {
+-	_dispatchBuffer = (uint8 *)malloc(DIMUSE_SMALL_FADES * DIMUSE_SMALL_FADE_DIM + DIMUSE_LARGE_FADE_DIM * DIMUSE_LARGE_FADES);
++	_dispatchBuffer = (uint8 *)DIMUSE_AUDIO_BUF_ALLOC(DIMUSE_SMALL_FADES * DIMUSE_SMALL_FADE_DIM + DIMUSE_LARGE_FADE_DIM * DIMUSE_LARGE_FADES);
+ 
+ 	if (_dispatchBuffer) {
+ 		_dispatchLargeFadeBufs = _dispatchBuffer;
+@@ -424,6 +424,11 @@ int IMuseDigital::dispatchSwitchStream(int oldSoundId, int newSoundId, uint8 *cr
+ 		} while (dispatchPtr->fadeRemaining < crossfadeBufferSize);
+ 	}
+ 
++#ifdef AMIGAAGA
++	// Rate of the audio copied into the crossfade buffer (used by dispatchProcessDispatchesAnyRate())
++	dispatchPtr->fadeSampleRate = dispatchPtr->sampleRate;
++#endif
++
+ 	streamerSetReadIndex(dispatchPtr->streamPtr, streamerGetFreeBufferAmount(dispatchPtr->streamPtr));
+ 	streamerSetSoundToStreamFromOffset(dispatchPtr->streamPtr, newSoundId, vocLoopFlag ? offset : 0);
+ 
+@@ -728,6 +733,13 @@ void IMuseDigital::dispatchProcessDispatches(IMuseDigiTrack *trackPtr, int feedS
+ 	int32 tentativeFeedSize, inFrameCount, fadeSyncDelta, mixStartingPoint, seekResult;
+ 	int mixVolume;
+ 
++#ifdef AMIGAAGA
++	if (_internalSampleRate != DIMUSE_BASE_SAMPLERATE) {
++		dispatchProcessDispatchesAnyRate(trackPtr, feedSize);
++		return;
++	}
++#endif
++
+ 	dispatchPtr = trackPtr->dispatchPtr;
+ 	tentativeFeedSize = (dispatchPtr->sampleRate == DIMUSE_BASE_SAMPLERATE) ? feedSize : feedSize / 2;
+ 
+@@ -832,6 +844,130 @@ void IMuseDigital::dispatchProcessDispatches(IMuseDigiTrack *trackPtr, int feedS
+ 		dispatchPtr->fadeSyncDelta += fadeChunkSize;
+ }
+ 
++#ifdef AMIGAAGA
++// Early iMuse (Full Throttle, The Dig demo) with an output rate other than
++// 22050 Hz (11025 Hz on the Amiga, the rate Paula plays). The original code
++// counts the feed in source frames and only handles 11025 Hz sources at a
++// 22050 Hz output; here the feed is counted in output frames and each source
++// chunk is converted with its own rate (22050 -> 11025 Hz is a 2:1 decimation
++// in the mixer). Fades and fade sync stay in source frames, like the original.
++void IMuseDigital::dispatchProcessDispatchesAnyRate(IMuseDigiTrack *trackPtr, int feedSize) {
++	IMuseDigiDispatch *dispatchPtr = trackPtr->dispatchPtr;
++	IMuseDigiStream *streamPtr;
++	uint8 *buffer, *srcBuf;
++	const int32 outRate = _internalSampleRate;
++	int32 fadeChunkSize = 0;
++	int32 outLeft, inFrameCount, outFrames, wantedFrames, fadeSyncDelta, mixStartingPoint, seekResult = 0;
++	int32 sr;
++	int mixVolume;
++
++	if (dispatchPtr->fadeBuf) {
++		const int32 fr = dispatchPtr->fadeSampleRate ? dispatchPtr->fadeSampleRate : dispatchPtr->sampleRate;
++		fadeChunkSize = MIN<int32>(feedSize * fr / outRate, dispatchPtr->fadeRemaining);
++
++		mixVolume = dispatchUpdateFadeMixVolume(dispatchPtr, fadeChunkSize);
++
++		_internalMixer->mix(
++			dispatchPtr->fadeBuf,
++			fadeChunkSize,
++			8,
++			1,
++			MIN<int32>(fadeChunkSize * outRate / fr, feedSize),
++			0,
++			mixVolume,
++			trackPtr->pan,
++			2 * fr == outRate);
++
++		dispatchPtr->fadeRemaining -= fadeChunkSize;
++		dispatchPtr->fadeBuf += fadeChunkSize;
++		if (dispatchPtr->fadeRemaining == fadeChunkSize)
++			dispatchPtr->fadeBuf = nullptr;
++	}
++
++	outLeft = feedSize;
++	mixStartingPoint = 0;
++	while (1) {
++		if (!dispatchPtr->audioRemaining) {
++			seekResult = dispatchSeekToNextChunk(dispatchPtr);
++			if (seekResult)
++				break;
++		}
++
++		if (outLeft <= 0)
++			return;
++
++		// The rate can change at every chunk
++		sr = dispatchPtr->sampleRate;
++		wantedFrames = outLeft * sr / outRate;
++		if (!wantedFrames)
++			return;
++
++		inFrameCount = dispatchPtr->audioRemaining;
++		if (wantedFrames < inFrameCount)
++			inFrameCount = wantedFrames;
++
++		streamPtr = dispatchPtr->streamPtr;
++		if (streamPtr) {
++			buffer = streamerGetStreamBuffer(streamPtr, inFrameCount);
++			if (!buffer) {
++				if (dispatchPtr->fadeBuf)
++					dispatchPtr->fadeSyncDelta += fadeChunkSize;
++				return;
++			}
++		} else {
++			srcBuf = _filesHandler->getSoundAddrData(trackPtr->soundId);
++			if (!srcBuf)
++				return;
++			buffer = &srcBuf[dispatchPtr->currentOffset];
++		}
++
++		if (dispatchPtr->fadeBuf) {
++			if (dispatchPtr->fadeSyncDelta) {
++				fadeSyncDelta = dispatchPtr->fadeSyncDelta;
++				if (dispatchPtr->fadeSyncDelta >= inFrameCount)
++					fadeSyncDelta = inFrameCount;
++				inFrameCount -= fadeSyncDelta;
++				dispatchPtr->fadeSyncDelta -= fadeSyncDelta;
++				buffer += fadeSyncDelta;
++				dispatchPtr->currentOffset += fadeSyncDelta;
++				dispatchPtr->audioRemaining -= fadeSyncDelta;
++			}
++		}
++
++		if (inFrameCount) {
++			if (dispatchPtr->fadeBuf) {
++				mixVolume = dispatchUpdateFadeSlope(dispatchPtr);
++			} else {
++				mixVolume = trackPtr->effVol;
++			}
++
++			outFrames = MIN<int32>(inFrameCount * outRate / sr, outLeft);
++
++			_internalMixer->mix(
++				buffer,
++				inFrameCount,
++				8,
++				1,
++				outFrames,
++				mixStartingPoint,
++				mixVolume,
++				trackPtr->pan,
++				2 * sr == outRate);
++			mixStartingPoint += outFrames;
++			outLeft -= outFrames;
++			dispatchPtr->currentOffset += inFrameCount;
++			dispatchPtr->audioRemaining -= inFrameCount;
++		}
++	}
++
++	if (seekResult == -1)
++		tracksClear(trackPtr);
++
++	if (dispatchPtr->fadeBuf)
++		dispatchPtr->fadeSyncDelta += fadeChunkSize;
++}
++#endif
++
+ void IMuseDigital::dispatchPredictFirstStream() {
+ 	Common::StackLock lock(*_mutex);
+ 
+diff --git a/engines/scumm/imuse_digi/dimuse_engine.cpp b/engines/scumm/imuse_digi/dimuse_engine.cpp
+index 3c21ee19..e7a17116 100644
+--- a/engines/scumm/imuse_digi/dimuse_engine.cpp
++++ b/engines/scumm/imuse_digi/dimuse_engine.cpp
+@@ -157,7 +157,7 @@ IMuseDigital::~IMuseDigital() {
+ 	delete _filesHandler;
+ 
+ 	// Deinit the Dispatch module
+-	free(_dispatchBuffer);
++	DIMUSE_AUDIO_BUF_FREE(_dispatchBuffer);
+ 	_dispatchBuffer = nullptr;
+ 
+ 	// Deinit the WaveOut module
+diff --git a/engines/scumm/imuse_digi/dimuse_engine.h b/engines/scumm/imuse_digi/dimuse_engine.h
+index eef6b2ca..1291241f 100644
+--- a/engines/scumm/imuse_digi/dimuse_engine.h
++++ b/engines/scumm/imuse_digi/dimuse_engine.h
+@@ -249,6 +249,9 @@ private:
+ 	int dispatchSwitchStream(int oldSoundId, int newSoundId, uint8 *crossfadeBuffer, int crossfadeBufferSize, int vocLoopFlag);
+ 	void dispatchProcessDispatches(IMuseDigiTrack *trackPtr, int feedSize, int sampleRate);
+ 	void dispatchProcessDispatches(IMuseDigiTrack *trackPtr, int feedSize);
++#ifdef AMIGAAGA
++	void dispatchProcessDispatchesAnyRate(IMuseDigiTrack *trackPtr, int feedSize);
++#endif
+ 	void dispatchPredictFirstStream();
+ 	int dispatchNavigateMap(IMuseDigiDispatch *dispatchPtr);
+ 	int dispatchGetMap(IMuseDigiDispatch *dispatchPtr);
+diff --git a/engines/scumm/imuse_digi/dimuse_files.cpp b/engines/scumm/imuse_digi/dimuse_files.cpp
+index 400fcf0f..dacd7047 100644
+--- a/engines/scumm/imuse_digi/dimuse_files.cpp
++++ b/engines/scumm/imuse_digi/dimuse_files.cpp
+@@ -385,7 +385,7 @@ void IMuseDigiFilesHandler::allocSoundBuffer(int bufId, int32 size, int32 loadSi
+ 	IMuseDigiSndBuffer *selectedSoundBuf;
+ 
+ 	selectedSoundBuf = &_soundBuffers[bufId];
+-	selectedSoundBuf->buffer = (uint8 *)malloc(size);
++	selectedSoundBuf->buffer = (uint8 *)DIMUSE_AUDIO_BUF_ALLOC(size);
+ 	selectedSoundBuf->bufSize = size;
+ 	selectedSoundBuf->loadSize = loadSize;
+ 	selectedSoundBuf->criticalSize = criticalSize;
+@@ -395,7 +395,7 @@ void IMuseDigiFilesHandler::deallocSoundBuffer(int bufId) {
+ 	IMuseDigiSndBuffer *selectedSoundBuf;
+ 
+ 	selectedSoundBuf = &_soundBuffers[bufId];
+-	free(selectedSoundBuf->buffer);
++	DIMUSE_AUDIO_BUF_FREE(selectedSoundBuf->buffer);
+ 	selectedSoundBuf->buffer = nullptr;
+ }
+ 
+diff --git a/engines/scumm/imuse_digi/dimuse_internalmixer.cpp b/engines/scumm/imuse_digi/dimuse_internalmixer.cpp
+index b78115c7..e359d971 100644
+--- a/engines/scumm/imuse_digi/dimuse_internalmixer.cpp
++++ b/engines/scumm/imuse_digi/dimuse_internalmixer.cpp
+@@ -393,6 +393,17 @@ void IMuseDigiInternalMixer::mixBits8Mono(uint8 *srcBuf, int32 inFrameCount, int
+ 
+ 			mixBufCurCell[0] += *((uint16 *)ampTable + srcBuf_ptr[0]);
+ 			mixBufCurCell[1] += *((uint16 *)ampTable + srcBuf_ptr[0]);
++#ifdef AMIGAAGA
++		} else if (inFrameCount > feedSize) {
++			// 22050 Hz source into the 11025 Hz Amiga mixer: 2:1 decimation
++			// (box filter). The 8-bit amplitude table is linear: average the
++			// two samples first, then a single lookup.
++			const int outFrames = MIN<int>(feedSize, inFrameCount / 2);
++			for (int i = 0; i < outFrames; i++) {
++				mixBufCurCell[i] += *((int16 *)ampTable + ((srcBuf_ptr[0] + srcBuf_ptr[1]) >> 1));
++				srcBuf_ptr += 2;
++			}
++#endif
+ 		} else {
+ 			if (inFrameCount) {
+ 				for (int i = 0; i < inFrameCount; i++) {
+@@ -781,6 +792,20 @@ void IMuseDigiInternalMixer::mixBits8ConvertToStereo(uint8 *srcBuf, int32 inFram
+ 			mixBufCurCell[1] += *((uint16 *)rightAmpTable + srcBuf_ptr[i]);
+ 			mixBufCurCell[2] += *((uint16 *)leftAmpTable  + srcBuf_ptr[i]);
+ 			mixBufCurCell[3] += *((uint16 *)rightAmpTable + srcBuf_ptr[i]);
++#ifdef AMIGAAGA
++		} else if (inFrameCount > feedSize) {
++			// 22050 Hz source into the 11025 Hz Amiga mixer: 2:1 decimation
++			// (box filter, averaged before the linear amplitude lookup)
++			srcBuf_ptr = srcBuf;
++			const int outFrames = MIN<int>(feedSize, inFrameCount / 2);
++			for (int i = 0; i < outFrames; i++) {
++				const int v = (srcBuf_ptr[0] + srcBuf_ptr[1]) >> 1;
++				mixBufCurCell[0] += *((int16 *)leftAmpTable  + v);
++				mixBufCurCell[1] += *((int16 *)rightAmpTable + v);
++				mixBufCurCell += 2;
++				srcBuf_ptr += 2;
++			}
++#endif
+ 		} else {
+ 			srcBuf_ptr = srcBuf;
+ 			if (inFrameCount) {
+diff --git a/engines/scumm/module.mk b/engines/scumm/module.mk
+index b0f7e3eb..779821df 100644
+--- a/engines/scumm/module.mk
++++ b/engines/scumm/module.mk
+@@ -147,6 +147,16 @@ MODULE_OBJS += \
+ 	insane/insane_enemy.o \
+ 	insane/insane_scenes.o \
+ 	insane/insane_iact.o \
++	smush/codec1.o \
++	smush/codec20.o \
++	smush/codec37.o \
++	smush/codec47.o \
++	smush/smush_player.o \
++	smush/rebel/smush_multi_font.o
++
++# Rebel Assault 1/2 (left out of the AmigaOS 3 AGA build, see configure)
++ifndef DISABLE_SCUMM_REBEL
++MODULE_OBJS += \
+ 	insane/rebel/rebel_audio.o \
+ 	insane/rebel/rebel_gamepad.o \
+ 	insane/rebel/rebel_touch.o \
+@@ -168,18 +178,13 @@ MODULE_OBJS += \
+ 	insane/rebel2/menu.o \
+ 	insane/rebel2/render.o \
+ 	insane/rebel2/runlevels.o \
+-	smush/codec1.o \
+-	smush/codec20.o \
+-	smush/codec37.o \
+-	smush/codec47.o \
+-	smush/smush_player.o \
+ 	smush/rebel/codec_ra1.o \
+ 	smush/rebel/codec_ra2.o \
+ 	smush/rebel/font_rebel2.o \
+-	smush/rebel/smush_multi_font.o \
+ 	smush/rebel/smush_player_rebel.o \
+ 	smush/rebel/smush_player_ra1.o \
+ 	smush/rebel/smush_player_ra2.o
++endif
+ 
+ ifdef ENABLE_REBEL2_PSX
+ MODULE_OBJS += \
+@@ -199,6 +204,11 @@ MODULE_OBJS += \
+ 	smush/codec47ARM.o
+ endif
+ 
++ifdef USE_M68K_SMUSH_ASM
++MODULE_OBJS += \
++	smush/codec37m68k.o
++endif
++
+ endif
+ 
+ ifdef USE_ARM_GFX_ASM
+diff --git a/engines/scumm/saveload.cpp b/engines/scumm/saveload.cpp
+index d1d7a764..9be27458 100644
+--- a/engines/scumm/saveload.cpp
++++ b/engines/scumm/saveload.cpp
+@@ -42,7 +42,7 @@
+ #include "scumm/he/sprite_he.h"
+ #include "scumm/verbs.h"
+ 
+-#ifdef ENABLE_SCUMM_7_8
++#if defined(ENABLE_SCUMM_7_8) && !defined(DISABLE_SCUMM_REBEL)
+ #include "scumm/insane/rebel1/rebel.h"
+ #include "scumm/insane/rebel2/rebel.h"
+ #endif
+@@ -81,7 +81,7 @@ struct SaveInfoSection {
+ #pragma mark -
+ 
+ Common::Error ScummEngine::loadGameState(int slot) {
+-#ifdef ENABLE_SCUMM_7_8
++#if defined(ENABLE_SCUMM_7_8) && !defined(DISABLE_SCUMM_REBEL)
+ 	if (_game.id == GID_REBEL1) {
+ 		InsaneRebel1 *rebel = (InsaneRebel1 *)((ScummEngine_v7 *)this)->getInsane();
+ 		if (rebel)
+@@ -103,7 +103,7 @@ bool ScummEngine::canLoadGameStateCurrently(Common::U32String *msg) {
+ 	if (!_setupIsComplete)
+ 		return false;
+ 
+-#ifdef ENABLE_SCUMM_7_8
++#if defined(ENABLE_SCUMM_7_8) && !defined(DISABLE_SCUMM_REBEL)
+ 	if (_game.id == GID_REBEL1) {
+ 		const InsaneRebel1 *rebel = (InsaneRebel1 *)((ScummEngine_v7 *)this)->getInsane();
+ 		return rebel && rebel->hasPlayableLevels();
+@@ -169,7 +169,7 @@ bool ScummEngine::canLoadGameStateCurrently(Common::U32String *msg) {
+ }
+ 
+ Common::Error ScummEngine::saveGameState(int slot, const Common::String &desc, bool isAutosave) {
+-#ifdef ENABLE_SCUMM_7_8
++#if defined(ENABLE_SCUMM_7_8) && !defined(DISABLE_SCUMM_REBEL)
+ 	if (_game.id == GID_REBEL1) {
+ 		InsaneRebel1 *rebel = (InsaneRebel1 *)((ScummEngine_v7 *)this)->getInsane();
+ 		if (rebel)
+@@ -189,7 +189,7 @@ bool ScummEngine::canSaveGameStateCurrently(Common::U32String *msg) {
+ 	if (!_setupIsComplete)
+ 		return false;
+ 
+-#ifdef ENABLE_SCUMM_7_8
++#if defined(ENABLE_SCUMM_7_8) && !defined(DISABLE_SCUMM_REBEL)
+ 	if (_game.id == GID_REBEL1) {
+ 		const InsaneRebel1 *rebel = (InsaneRebel1 *)((ScummEngine_v7 *)this)->getInsane();
+ 		return rebel && rebel->hasPlayableLevels();
+diff --git a/engines/scumm/scumm.cpp b/engines/scumm/scumm.cpp
+index d1baa70b..3ae76d47 100644
+--- a/engines/scumm/scumm.cpp
++++ b/engines/scumm/scumm.cpp
+@@ -1797,7 +1797,16 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
+ 		}
+ 	}
+ 
+-#ifndef ATARI
++#if defined(AMIGAAGA)
++	// AmigaOS 3 AGA: v7 games would cache up to 6 MB of resources; the
++	// backend sizes the cache from the free memory (amiga_resource_cache, KB)
++	{
++		int maxHeapThreshold = 550000;
++		if (_game.features & GF_NEW_COSTUMES)
++			maxHeapThreshold = MAX(ConfMan.getInt("amiga_resource_cache") * 1024, 450000);
++		_res->setHeapThreshold(400000, maxHeapThreshold);
++	}
++#elif !defined(ATARI)
+ 	int maxHeapThreshold = -1;
+ 
+ 	if (_game.features & GF_16BIT_COLOR) {
+@@ -1827,6 +1836,10 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
+ 
+ #ifdef ENABLE_SCUMM_7_8
+ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
++#ifdef DISABLE_SCUMM_REBEL
++	if (_game.id == GID_REBEL1 || _game.id == GID_REBEL2)
++		error("Rebel Assault is not supported by this build");
++#else
+ 	if (_game.id == GID_REBEL1) {
+ 		_res->allocResTypeData(rtBuffer, 0, 10, kDynamicResTypeMode);
+ 		initScreens(0, 200);
+@@ -1902,6 +1915,7 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
+ 		initBanners();
+ 		return;
+ 	}
++#endif
+ 
+ 	// The object line toggle is always synchronized from the main game to
+ 	// our internal Game Options; at startup we do the opposite, since an user
+@@ -1936,6 +1950,14 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
+ 
+ 	int sampleRate = DIMUSE_BASE_SAMPLERATE;
+ 
++#ifdef AMIGAAGA
++	// The Amiga mixer plays at 11025 Hz on Paula: iMuse runs at the same rate,
++	// so it mixes half the samples and the ScummVM mixer does not resample it.
++	// dimuse_sample_rate=22050 (game or [scummvm] section) restores the original rate.
++	ConfMan.registerDefault("dimuse_sample_rate", DIMUSE_BASE_SAMPLERATE / 2);
++	sampleRate = (ConfMan.getInt("dimuse_sample_rate") == DIMUSE_BASE_SAMPLERATE) ?
++		DIMUSE_BASE_SAMPLERATE : DIMUSE_BASE_SAMPLERATE / 2;
++#else
+ 	ConfMan.registerDefault("dimuse_sample_rate", DIMUSE_BASE_SAMPLERATE);
+ 	if (ConfMan.hasKey("dimuse_sample_rate", _targetName)) {
+ 		// Only accept sample rates which are a multiple or submultiple of 22050, with
+@@ -1946,6 +1968,7 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
+ 			sampleRate = ConfMan.getInt("dimuse_sample_rate");
+ 		}
+ 	}
++#endif
+ 
+ 	bool lowLatencyMode = false;
+ 	ConfMan.registerDefault("dimuse_low_latency_mode", false);
+@@ -2764,7 +2787,7 @@ int ScummEngine::getTalkSpeed() {
+ #pragma mark -
+ 
+ Common::Error ScummEngine::go() {
+-#ifdef ENABLE_SCUMM_7_8
++#if defined(ENABLE_SCUMM_7_8) && !defined(DISABLE_SCUMM_REBEL)
+ 	if (_game.id == GID_REBEL1) {
+ 		ScummEngine_v7 *vm7 = (ScummEngine_v7 *)this;
+ 		InsaneRebel1 *rebel = (InsaneRebel1 *)vm7->getInsane();
+diff --git a/engines/scumm/smush/codec37.cpp b/engines/scumm/smush/codec37.cpp
+index cb332679..1b4ea63d 100644
+--- a/engines/scumm/smush/codec37.cpp
++++ b/engines/scumm/smush/codec37.cpp
+@@ -26,6 +26,13 @@
+ #include "scumm/bomp.h"
+ #include "scumm/smush/codec37.h"
+ 
++#ifdef USE_M68K_SMUSH_ASM
++// codec37m68k.S: proc3/proc4 With/WithoutFDFE(), mode bit 0 = with FDFE,
++// bit 1 = proc4 (the Rebel Assault 2 variant of proc4WithFDFE stays in C)
++extern "C" void smushCodec37Proc_020(byte *dst, const byte *src, int32 nextOffs, int32 bw, int32 bh,
++									 int32 pitch, const int16 *offsetTable, int32 mode);
++#endif
++
+ namespace Scumm {
+ 
+ SmushDeltaBlocksDecoder::SmushDeltaBlocksDecoder(int width, int height, bool rebel2Variant) {
+@@ -584,6 +591,11 @@ void SmushDeltaBlocksDecoder::decode(byte *dst, const byte *src) {
+ 			_curTable ^= 1;
+ 		}
+ 
++#ifdef USE_M68K_SMUSH_ASM
++		smushCodec37Proc_020(_deltaBufs[_curTable], src + 16,
++							 _deltaBufs[_curTable ^ 1] - _deltaBufs[_curTable], bw, bh,
++							 pitch, _offsetTable, (maskFlags & 4) != 0 ? 1 : 0);
++#else
+ 		if ((maskFlags & 4) != 0) {
+ 			proc3WithFDFE(_deltaBufs[_curTable], src + 16,
+ 										_deltaBufs[_curTable ^ 1] - _deltaBufs[_curTable], bw, bh,
+@@ -593,12 +605,21 @@ void SmushDeltaBlocksDecoder::decode(byte *dst, const byte *src) {
+ 										_deltaBufs[_curTable ^ 1] - _deltaBufs[_curTable], bw, bh,
+ 										pitch, _offsetTable);
+ 		}
++#endif
+ 		break;
+ 	case 4:
+ 		if ((seqNb & 1) || !(maskFlags & 1)) {
+ 			_curTable ^= 1;
+ 		}
+ 
++#ifdef USE_M68K_SMUSH_ASM
++		if (!_rebel2Variant) {
++			smushCodec37Proc_020(_deltaBufs[_curTable], src + 16,
++								 _deltaBufs[_curTable ^ 1] - _deltaBufs[_curTable], bw, bh,
++								 pitch, _offsetTable, (maskFlags & 4) != 0 ? 3 : 2);
++			break;
++		}
++#endif
+ 		if ((maskFlags & 4) != 0) {
+ 			proc4WithFDFE(_deltaBufs[_curTable], src + 16,
+ 										_deltaBufs[_curTable ^ 1] - _deltaBufs[_curTable], bw, bh,
+@@ -614,6 +635,9 @@ void SmushDeltaBlocksDecoder::decode(byte *dst, const byte *src) {
+ 	}
+ 	_prevSeqNb = seqNb;
+ 
++#ifdef AMIGAAGA
++	if (dst)
++#endif
+ 	memcpy(dst, _deltaBufs[_curTable], _frameSize);
+ }
+ 
+diff --git a/engines/scumm/smush/codec37.h b/engines/scumm/smush/codec37.h
+index 3cdc7fca..30d44cb5 100644
+--- a/engines/scumm/smush/codec37.h
++++ b/engines/scumm/smush/codec37.h
+@@ -53,6 +53,12 @@ protected:
+ 	void proc4WithoutFDFE(byte *dst, const byte *src, int32, int, int, int, int16 *);
+ public:
+ 	void decode(byte *dst, const byte *src);
++#ifdef AMIGAAGA
++	// Frame decoded by the last decode() (with dst == nullptr nothing is
++	// copied): valid until the next decode()
++	const byte *lastFrame() const { return _deltaBufs[_curTable]; }
++	int32 frameSize() const { return _frameSize; }
++#endif
+ };
+ 
+ } // End of namespace Scumm
+diff --git a/engines/scumm/smush/codec47.cpp b/engines/scumm/smush/codec47.cpp
+index afcb65c5..9a3d38ac 100644
+--- a/engines/scumm/smush/codec47.cpp
++++ b/engines/scumm/smush/codec47.cpp
+@@ -55,6 +55,22 @@ namespace Scumm {
+ 
+ #endif
+ 
++#if defined(AMIGAAGA)
++
++// 68020: one long/word store instead of four/two byte stores (the
++// replicated value is loop invariant and computed once per block)
++#define FILL_4X1_LINE(dst, val) \
++	*(uint32 *)(dst) = (uint32)(byte)(val) * 0x01010101U
++
++#define FILL_2X1_LINE(dst, val) \
++	*(uint16 *)(dst) = (uint16)((byte)(val) * 0x0101U)
++
++// Glyph pixel offsets stored in native (big endian) order: one word load
++#define GLYPH_OFFSET_WRITE(p, v) WRITE_UINT16(p, v)
++#define GLYPH_OFFSET_READ(p) READ_UINT16(p)
++
++#else
++
+ #define FILL_4X1_LINE(dst, val) \
+ 	do {                        \
+ 		(dst)[0] = val;         \
+@@ -69,6 +85,15 @@ namespace Scumm {
+ 		(dst)[1] = val;         \
+ 	} while (0)
+ 
++#define GLYPH_OFFSET_WRITE(p, v) \
++	do {                         \
++		(p)[0] = (byte)(v);      \
++		(p)[1] = (v) >> 8;       \
++	} while (0)
++#define GLYPH_OFFSET_READ(p) READ_LE_UINT16(p)
++
++#endif
++
+ #define MOTION_OFFSET_TABLE_SIZE 0xF8
+ #define PROCESS_SUBBLOCKS        0xFF
+ #define FILL_SINGLE_COLOR        0xFE
+@@ -323,26 +348,22 @@ void SmushDeltaGlyphsDecoder::makeCodecTables(int width) {
+ 		for (d = 0; d < _tableSmall[96 + c]; d++) {
+ 			tmp = _tableSmall[64 + c + d];
+ 			tmp = (int16)((byte)(tmp >> 2) * width + (tmp & 3));
+-			_tableSmall[c + d * 2] = (byte)tmp;
+-			_tableSmall[c + d * 2 + 1] = tmp >> 8;
++			GLYPH_OFFSET_WRITE(&_tableSmall[c + d * 2], tmp);
+ 		}
+ 		for (d = 0; d < _tableSmall[97 + c]; d++) {
+ 			tmp = _tableSmall[80 + c + d];
+ 			tmp = (int16)((byte)(tmp >> 2) * width + (tmp & 3));
+-			_tableSmall[32 + c + d * 2] = (byte)tmp;
+-			_tableSmall[32 + c + d * 2 + 1] = tmp >> 8;
++			GLYPH_OFFSET_WRITE(&_tableSmall[32 + c + d * 2], tmp);
+ 		}
+ 		for (d = 0; d < _tableBig[384 + a]; d++) {
+ 			tmp = _tableBig[256 + a + d];
+ 			tmp = (int16)((byte)(tmp >> 3) * width + (tmp & 7));
+-			_tableBig[a + d * 2] = (byte)tmp;
+-			_tableBig[a + d * 2 + 1] = tmp >> 8;
++			GLYPH_OFFSET_WRITE(&_tableBig[a + d * 2], tmp);
+ 		}
+ 		for (d = 0; d < _tableBig[385 + a]; d++) {
+ 			tmp = _tableBig[320 + a + d];
+ 			tmp = (int16)((byte)(tmp >> 3) * width + (tmp & 7));
+-			_tableBig[128 + a + d * 2] = (byte)tmp;
+-			_tableBig[128 + a + d * 2 + 1] = tmp >> 8;
++			GLYPH_OFFSET_WRITE(&_tableBig[128 + a + d * 2], tmp);
+ 		}
+ 
+ 		a += 388;
+@@ -430,14 +451,14 @@ void SmushDeltaGlyphsDecoder::level2(byte *d_dst) {
+ 		byte val = *_dSrc++;
+ 		int16 *tmpPtr2 = (int16 *)tmpPtr;
+ 		while (l--) {
+-			*(d_dst + READ_LE_UINT16(tmpPtr2)) = val;
++			*(d_dst + GLYPH_OFFSET_READ(tmpPtr2)) = val;
+ 			tmpPtr2++;
+ 		}
+ 		l = tmpPtr[97];
+ 		val = *_dSrc++;
+ 		tmpPtr2 = (int16 *)(tmpPtr + 32);
+ 		while (l--) {
+-			*(d_dst + READ_LE_UINT16(tmpPtr2)) = val;
++			*(d_dst + GLYPH_OFFSET_READ(tmpPtr2)) = val;
+ 			tmpPtr2++;
+ 		}
+ 	} else if (code == COPY_PREV_BUFFER) {
+@@ -489,14 +510,14 @@ void SmushDeltaGlyphsDecoder::level1(byte *d_dst) {
+ 		byte val = *_dSrc++;
+ 		int16 *tmpPtr2 = (int16 *)tmpPtr;
+ 		while (l--) {
+-			*(d_dst + READ_LE_UINT16(tmpPtr2)) = val;
++			*(d_dst + GLYPH_OFFSET_READ(tmpPtr2)) = val;
+ 			tmpPtr2++;
+ 		}
+ 		l = tmpPtr[385];
+ 		val = *_dSrc++;
+ 		tmpPtr2 = (int16 *)(tmpPtr + 128);
+ 		while (l--) {
+-			*(d_dst + READ_LE_UINT16(tmpPtr2)) = val;
++			*(d_dst + GLYPH_OFFSET_READ(tmpPtr2)) = val;
+ 			tmpPtr2++;
+ 		}
+ 	} else if (code == COPY_PREV_BUFFER) {
+@@ -621,6 +642,10 @@ bool SmushDeltaGlyphsDecoder::decode(byte *dst, const byte *src) {
+ 		break;
+ 	}
+ 
++#ifdef AMIGAAGA
++	_lastFrame = _curBuf;	// not touched by the buffer swaps below
++	if (dst)
++#endif
+ 	memcpy(dst, _curBuf, _frameSize);
+ 
+ 	if (seqNb == _prevSeqNb + 1) {
+diff --git a/engines/scumm/smush/codec47.h b/engines/scumm/smush/codec47.h
+index 73fb7523..5f800a95 100644
+--- a/engines/scumm/smush/codec47.h
++++ b/engines/scumm/smush/codec47.h
+@@ -55,6 +55,15 @@ public:
+ 	SmushDeltaGlyphsDecoder(int width, int height);
+ 	~SmushDeltaGlyphsDecoder();
+ 	bool decode(byte *dst, const byte *src);
++#ifdef AMIGAAGA
++	// Frame decoded by the last decode() (with dst == nullptr nothing is
++	// copied): valid until the next decode()
++	const byte *lastFrame() const { return _lastFrame; }
++	int32 frameSize() const { return _frameSize; }
++private:
++	const byte *_lastFrame = nullptr;
++public:
++#endif
+ };
+ 
+ } // End of namespace Scumm
+diff --git a/engines/scumm/smush/smush_player.cpp b/engines/scumm/smush/smush_player.cpp
+index 1c646316..d20c2e14 100644
+--- a/engines/scumm/smush/smush_player.cpp
++++ b/engines/scumm/smush/smush_player.cpp
+@@ -41,6 +41,10 @@
+ #include "scumm/smush/codec47.h"
+ #include "scumm/smush/smush_font.h"
+ #include "scumm/smush/rebel/smush_multi_font.h"
++
++#ifdef AMIGAAGA
++void amigaAGATrace(const char *format, ...);
++#endif
+ #include "scumm/smush/smush_player.h"
+ 
+ #include "scumm/insane/insane.h"
+@@ -262,6 +266,11 @@ SmushPlayer::SmushPlayer(ScummEngine_v7 *scumm, IMuseDigital *imuseDigital, Insa
+ 	_seekPos = -1;
+ 
+ 	_dst = nullptr;
++#ifdef AMIGAAGA
++	_frameSrc = nullptr;
++	_frameDst = nullptr;
++	_frameSrcSize = 0;
++#endif
+ 	_compressedFileMode = false;
+ 	_width = 0;
+ 	_height = 0;
+@@ -375,7 +384,34 @@ bool SmushPlayer::isFastForwardingCurrentFrame() const {
+ 		_frame < _fastForwardToFrame);
+ }
+ 
++#ifdef AMIGAAGA
++void SmushPlayer::ensureDst() {
++	if (_frameSrc) {
++		memcpy(_frameDst, _frameSrc, _frameSrcSize);
++		_frameSrc = nullptr;
++	}
++	// Subtitles of this frame, in their original order (handleTextResource())
++	for (uint i = 0; i < _deferredTexts.size(); i++) {
++		const DeferredText &t = _deferredTexts[i];
++		SmushFont *sf = getFont(t.fontId);
++		if (!sf)
++			continue;
++		Common::Rect clip = t.clip;
++		if (t.wrap)
++			sf->drawStringWrap(t.str.c_str(), _frameDst, clip, t.posX, t.posY, t.color, t.flags);
++		else
++			sf->drawString(t.str.c_str(), _frameDst, clip, t.posX, t.posY, t.color, t.flags);
++	}
++	_deferredTexts.clear();
++}
++#define SMUSH_ENSURE_DST() ensureDst()
++#else
++#define SMUSH_ENSURE_DST() do {} while (0)
++#endif
++
+ void SmushPlayer::release() {
++	// The last frame stays on the virtual screen
++	SMUSH_ENSURE_DST();
+ 	_vm->_smushVideoShouldFinish = true;
+ 
+ 	for (int i = 0; i < 5; i++) {
+@@ -431,6 +467,7 @@ void SmushPlayer::handleFetch(int32 subSize, Common::SeekableReadStream &b) {
+ 		return;
+ 
+ 	if (_frameBuffer != nullptr) {
++		SMUSH_ENSURE_DST();
+ 		memcpy(_dst, _frameBuffer, _width * _height);
+ 	}
+ }
+@@ -452,6 +489,7 @@ void SmushPlayer::handleIACT(int32 subSize, Common::SeekableReadStream &b) {
+ 	bool isAudioIACT = (code == 8) && (flags == 46);
+ 
+ 	if (!isAudioIACT || shouldRouteAllIACTs()) {
++		SMUSH_ENSURE_DST();
+ 		_vm->_insane->procIACT(_dst, 0, 0, 0, b, subSize - 8, 0, code, flags, unknown, userId);
+ 		return;
+ 	}
+@@ -747,6 +785,35 @@ void SmushPlayer::handleTextResource(uint32 subType, int32 subSize, Common::Seek
+ 	// bit 7 - skip ^ codes (COMI)     0x80        (should be irrelevant for Smush, we strip these commands anyway)
+ 	// bit 8 - no vertical fix (COMI)  0x100       (COMI handles this in the printing method, but I haven't seen a case where it is used)
+ 
++#if defined(AMIGAAGA) && defined(DISABLE_SCUMM_REBEL)
++	// The frame is still in the codec buffer: keep the text and draw it only
++	// if the frame gets copied out (shown, or drawn over), see ensureDst().
++	// Skipped frames then cost neither the 64 KB copy nor the text rendering.
++	if (_frameSrc && _frameDst == _dst) {
++		DeferredText text;
++		text.str = str;
++		text.fontId = fontId;
++		text.color = color;
++		text.posX = pos_x;
++		text.posY = pos_y;
++		text.flags = flg;
++		text.wrap = (flg & kStyleWordWrap) != 0;
++		if (text.wrap) {
++			if (_vm->_game.id == GID_CMI) {
++				left = top = 10;
++				width = _width - 20;
++				height = _height - 20;
++			}
++			text.clip = Common::Rect(MAX<int>(0, left), MAX<int>(0, top), MIN<int>(left + width, _width), MIN<int>(top + height, _height));
++		} else {
++			text.clip = Common::Rect(0, 0, _width, _height);
++		}
++		_deferredTexts.push_back(text);
++		free(string);
++		return;
++	}
++#endif
++	SMUSH_ENSURE_DST();
+ 	if (handleGameTextRendering(str, fontId, color, pos_x, pos_y, left, top, width, height, flg)) {
+ 		// Handled by game-specific renderer
+ 	} else {
+@@ -917,6 +984,14 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+ 		adjustedSrc += READ_LE_UINT16(adjustedSrc) + 2;
+ 	}
+ 
++#ifdef AMIGAAGA
++	// Full-frame delta codecs: keep the frame in the codec buffer (see ensureDst())
++	const bool lazyCodec = (codec == SMUSH_CODEC_DELTA_BLOCKS || codec == SMUSH_CODEC_DELTA_GLYPHS) &&
++		!_insanity && _dst != _specialBuffer && pitch == _width;
++	if (!lazyCodec)
++		ensureDst();
++#endif
++
+ 	// Try game-specific codec handler first (pass adjustedSrc for row-skip-aware codecs)
+ 	if (!handleGameCodecDecode(codec, adjustedSrc, left, top, width, height, pitch, dataSize, ra1Param, ra1Parm2)) {
+ 		// Standard SCUMM codec dispatch
+@@ -930,14 +1005,45 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+ 		case SMUSH_CODEC_DELTA_BLOCKS:
+ 			if (!_deltaBlocksCodec)
+ 				_deltaBlocksCodec = new SmushDeltaBlocksDecoder(origWidth, origHeight);
++#ifdef AMIGAAGA
++			if (_deltaBlocksCodec && lazyCodec && _deltaBlocksCodec->frameSize() == _width * _height) {
++				if (_frameSrc && (_frameDst != _dst || _frameSrcSize != _width * _height))
++					ensureDst();
++				_deferredTexts.clear();	// subtitles of a skipped frame
++				_deltaBlocksCodec->decode(nullptr, src);
++				_frameSrc = _deltaBlocksCodec->lastFrame();
++				_frameDst = _dst;
++				_frameSrcSize = _width * _height;
++			} else if (_deltaBlocksCodec) {
++				ensureDst();
++				_deltaBlocksCodec->decode(_dst, src);
++			}
++#else
+ 			if (_deltaBlocksCodec)
+ 				_deltaBlocksCodec->decode(_dst, src);
++#endif
+ 			break;
+ 		case SMUSH_CODEC_DELTA_GLYPHS:
+ 			if (!_deltaGlyphsCodec)
+ 				_deltaGlyphsCodec = new SmushDeltaGlyphsDecoder(origWidth, origHeight);
++#ifdef AMIGAAGA
++			if (_deltaGlyphsCodec && lazyCodec && _deltaGlyphsCodec->frameSize() == _width * _height) {
++				if (_frameSrc && (_frameDst != _dst || _frameSrcSize != _width * _height))
++					ensureDst();
++				_deferredTexts.clear();	// subtitles of a skipped frame
++				if (_deltaGlyphsCodec->decode(nullptr, src)) {
++					_frameSrc = _deltaGlyphsCodec->lastFrame();
++					_frameDst = _dst;
++					_frameSrcSize = _width * _height;
++				}
++			} else if (_deltaGlyphsCodec) {
++				ensureDst();
++				_deltaGlyphsCodec->decode(_dst, src);
++			}
++#else
+ 			if (_deltaGlyphsCodec)
+ 				_deltaGlyphsCodec->decode(_dst, src);
++#endif
+ 			break;
+ 		case SMUSH_CODEC_UNCOMPRESSED:
+ 			smushDecodeUncompressed(_dst, src, left, top, width, height, pitch);
+@@ -958,7 +1064,11 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+ 		if (_frameBuffer == nullptr) {
+ 			_frameBuffer = (byte *)malloc(_width * _height);
+ 		}
++#ifdef AMIGAAGA
++		memcpy(_frameBuffer, (_frameSrc && _frameDst == _dst) ? _frameSrc : _dst, _width * _height);
++#else
+ 		memcpy(_frameBuffer, _dst, _width * _height);
++#endif
+ 		_storeFrame = false;
+ 	}
+ }
+@@ -1034,6 +1144,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
+ 	handleGameFrameStart();
+ 
+ 	if (_insanity) {
++		SMUSH_ENSURE_DST();
+ 		_vm->_insane->procPreRendering(_dst);
+ 	}
+ 
+@@ -1122,6 +1233,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
+ 	}
+ 
+ 	if (_insanity) {
++		SMUSH_ENSURE_DST();
+ 		_vm->_insane->procPostRendering(_dst, 0, 0, 0, _frame, _nbframes-1);
+ 	}
+ 
+@@ -1464,6 +1576,9 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 	}
+ 
+ 	int skipped = 0;
++#ifdef AMIGAAGA
++	int amigaShown = 0;
++#endif
+ 
+ 	for (;;) {
+ 		bool skipFrame = false;
+@@ -1500,7 +1615,7 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 			}
+ 
+ 			if (elapsed >= ((_frame - _startFrame) * 1000) / _speed) {
+-				if (elapsed >= ((_frame + 1) * 1000) / _speed)
++				if (elapsed >= ((_frame - _startFrame + 1) * 1000) / _speed)
+ 					skipFrame = true;
+ 				else
+ 					skipFrame = false;
+@@ -1549,10 +1664,22 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 
+ 				_palDirtyMax = -1;
+ 				_palDirtyMin = 256;
++#ifndef AMIGAAGA
++				// (AGA: the palette goes straight to the colour registers,
++				// a fade step does not need a new frame conversion)
+ 				skipFrame = false;
++#endif
+ 			}
++#ifdef AMIGAAGA
++			// Slow CPUs often cannot even decode in real time: skipping more
++			// frames would not catch up, it would only turn the movie into a
++			// slide show. Show at least one frame out of five.
++			const int maxSkipped = 4;
++#else
++			const int maxSkipped = 10;
++#endif
+ 			if (skipFrame) {
+-				if (++skipped > 10) {
++				if (++skipped > maxSkipped) {
+ 					skipFrame = false;
+ 					skipped = 0;
+ 				}
+@@ -1568,12 +1695,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 
+ 					frameWidth = MIN(_width, _vm->_screenWidth);
+ 					frameHeight = MIN(_height, _vm->_screenHeight);
++#ifdef AMIGAAGA
++					if (_frameSrc && (_frameDst != _dst || _scrollX || _scrollY || !_deferredTexts.empty()))
++						ensureDst();
++					dst = (_frameSrc ? _frameSrc : _dst) + _scrollY * _width + _scrollX;
++#else
+ 					dst = _dst + _scrollY * _width + _scrollX;
++#endif
+ 
+ 					handleGameUpdateScreen(dst, _width, frameWidth, frameHeight);
+ 
+ 					_vm->_system->updateScreen();
+ 					_updateNeeded = false;
++#ifdef AMIGAAGA
++					amigaShown++;
++#endif
+ 				}
+ 			}
+ 		}
+@@ -1598,9 +1734,36 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 			_vm->_system->updateScreen();
+ 		}
+ 
++#ifdef AMIGAAGA
++		// Progress trace every 5 seconds (with --debuglevel)
++		{
++			static uint32 s_lastStat = 0;
++			const uint32 nowStat = _vm->_system->getMillis();
++			if (nowStat - s_lastStat > 5000) {
++				s_lastStat = nowStat;
++				amigaAGATrace("SMUSH %s: frame %d, %d shown, %u ms", filename, _frame - _startFrame, amigaShown,
++							  (unsigned)(nowStat - _pauseTime - _startTime));
++			}
++		}
++		// Behind schedule: decode the next frame right away
++		if (!fastForwarding && !_paused) {
++			const uint32 late = _vm->_system->getMillis() - _pauseTime - _startTime;
++			if (late < ((_frame - _startFrame) * 1000) / _speed)
++				_vm->_system->delayMillis(10);
++		}
++#else
+ 		if (!fastForwarding)
+ 			_vm->_system->delayMillis(10);
++#endif
++	}
++
++#ifdef AMIGAAGA
++	{
++		const uint32 ms = _vm->_system->getMillis() - _pauseTime - _startTime;
++		amigaAGATrace("SMUSH %s: %d frames decoded, %d shown in %u ms (%d fps nominal)",
++					  filename, _frame - _startFrame, amigaShown, (unsigned)ms, _speed);
+ 	}
++#endif
+ 
+ 	release();
+ 
+@@ -1642,10 +1805,21 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
+ 	for (int i = 0; i < SMUSH_MAX_TRACKS; i++) {
+ 		_smushTrackVols[i] = 127;
+ 		_smushTrackFlags[i] = 1;
++#ifdef AMIGAAGA
++		// The full Dig and COMI feed their movie audio to iMuse: the 712 KB of
++		// SAUD track buffers are only needed by the early iMuse engine
++		// (Full Throttle and the Dig demo)
++		if (_imuseDigital && !_imuseDigital->isFTSoundEngine())
++			continue;
++#endif
+ 		addAudioTrack(maxSizes[i], maxChunkSize);
+ 	}
+ 
+ 	_smushAudioSampleRate = samplerate;
++#ifdef AMIGAAGA
++	amigaAGATrace("SMUSH audio: output %d Hz, SAUD tracks %s", samplerate,
++		(_imuseDigital && !_imuseDigital->isFTSoundEngine()) ? "off" : "on");
++#endif
+ 	_smushAudioInitialized = true;
+ 	_smushAudioCallbackEnabled = true;
+ 
+@@ -1659,8 +1833,8 @@ void SmushPlayer::terminateAudio() {
+ 	}
+ 
+ 	for (int i = 0; i < _smushNumTracks; i++) {
+-		free(_smushTracks[i].blockPtr);
+-		free(_smushTracks[i].fadeBuf);
++		DIMUSE_AUDIO_BUF_FREE(_smushTracks[i].blockPtr);
++		DIMUSE_AUDIO_BUF_FREE(_smushTracks[i].fadeBuf);
+ 	}
+ 	_smushNumTracks = 0;
+ }
+@@ -1688,11 +1862,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
+ 	_smushTracks[id].subChunkPtr = nullptr;
+ 	_smushTracks[id].dataSize = 0;
+ 
+-	_smushTracks[id].fadeBuf = (uint8 *)malloc(SMUSH_FADE_SIZE);
++	_smushTracks[id].fadeBuf = (uint8 *)DIMUSE_AUDIO_BUF_ALLOC(SMUSH_FADE_SIZE);
+ 	if (!_smushTracks[id].fadeBuf)
+ 		return -1;
+ 
+-	_smushTracks[id].blockPtr = (uint8 *)malloc(_smushTracks[id].blockSize);
++	_smushTracks[id].blockPtr = (uint8 *)DIMUSE_AUDIO_BUF_ALLOC(_smushTracks[id].blockSize);
+ 	if (!_smushTracks[id].blockPtr)
+ 		return -1;
+ 
+@@ -2132,15 +2306,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
+ 			_smushDispatch[i].state = _smushTracks[i].state;
+ 		}
+ 
++#ifdef AMIGAAGA
++		// Keep the ducking timing of the original 22050 Hz feed
++		const int32 gainFeedSize = feedSize * DIMUSE_BASE_SAMPLERATE / _smushAudioSampleRate;
++#else
++		const int32 gainFeedSize = feedSize;
++#endif
+ 		if (speechIsPlaying) {
+ 			if (_gainReductionMultiplier > _gainReductionLowerBound) {
+-				_gainReductionMultiplier -= (feedSize * 2 * _gainReductionFactor) >> 13;
++				_gainReductionMultiplier -= (gainFeedSize * 2 * _gainReductionFactor) >> 13;
+ 				if (_gainReductionMultiplier < _gainReductionLowerBound)
+ 					_gainReductionMultiplier = _gainReductionLowerBound;
+ 			}
+ 		} else {
+ 			if (_gainReductionMultiplier < 256) {
+-				_gainReductionMultiplier += (feedSize * 2 * _gainReductionFactor) >> 15;
++				_gainReductionMultiplier += (gainFeedSize * 2 * _gainReductionFactor) >> 15;
+ 				if (_gainReductionMultiplier > 256)
+ 					_gainReductionMultiplier = 256;
+ 			}
+@@ -2161,7 +2341,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+ 			buf = _smushDispatch[idx].headerPtr;
+ 			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
+ 			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
++#ifdef AMIGAAGA
++			// SAUD data with iMuse is 22050 Hz: with iMuse at 11025 Hz the mixer decimates it
++			_smushDispatch[idx].sampleRate = _imuseDigital ? DIMUSE_BASE_SAMPLERATE : _smushAudioSampleRate;
++#else
+ 			_smushDispatch[idx].sampleRate = _smushAudioSampleRate;
++#endif
+ 			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
+ 			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
+ 				chunk = _smushTracks[idx].availableSize - _smushTracks[idx].dataSize - _smushDispatch[idx].audioRemaining + 15000;
+@@ -2273,7 +2458,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+ 			buf = _smushDispatch[idx].headerPtr;
+ 			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
+ 			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
++#ifdef AMIGAAGA
++			// SAUD data with iMuse is 22050 Hz: with iMuse at 11025 Hz the mixer decimates it
++			_smushDispatch[idx].sampleRate = _imuseDigital ? DIMUSE_BASE_SAMPLERATE : _smushAudioSampleRate;
++#else
+ 			_smushDispatch[idx].sampleRate = _smushAudioSampleRate;
++#endif
+ 
+ 			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
+ 			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
+@@ -2303,7 +2493,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+ 			if (_smushDispatch[idx].currentOffset > _smushDispatch[idx].audioLength)
+ 				_smushDispatch[idx].currentOffset = _smushDispatch[idx].audioLength;
+ 
++#ifdef AMIGAAGA
++			// SAUD data with iMuse is 22050 Hz: with iMuse at 11025 Hz the mixer decimates it
++			_smushDispatch[idx].sampleRate = _imuseDigital ? DIMUSE_BASE_SAMPLERATE : _smushAudioSampleRate;
++#else
+ 			_smushDispatch[idx].sampleRate = _smushAudioSampleRate;
++#endif
+ 
+ 			_smushDispatch[idx].audioLength -= _smushDispatch[idx].currentOffset;
+ 			_smushDispatch[idx].elapsedAudio += _smushDispatch[idx].currentOffset;
+@@ -2350,6 +2545,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
+ 
+ 	if (mixFeedSize == 2 * mixInFrameCount) {
+ 		is11025Hz = true;
++#ifdef AMIGAAGA
++	} else if (mixInFrameCount == 2 * mixFeedSize || mixInFrameCount == 2 * mixFeedSize + 1) {
++		// 22050 Hz SAUD data into iMuse at 11025 Hz: the mixer decimates 2:1
++#endif
+ 	} else if (mixFeedSize != mixInFrameCount) {
+ 		return;
+ 	}
+diff --git a/engines/scumm/smush/smush_player.h b/engines/scumm/smush/smush_player.h
+index 0889ae37..12dbd230 100644
+--- a/engines/scumm/smush/smush_player.h
++++ b/engines/scumm/smush/smush_player.h
+@@ -24,6 +24,8 @@
+ 
+ #include "common/util.h"
+ #include "common/list.h"
++#include "common/array.h"
++#include "common/str.h"
+ #include "common/rect.h"
+ #include "scumm/charset_v7.h"
+ 
+@@ -223,6 +225,24 @@ private:
+ 	bool _endOfFile;
+ 
+ 	byte *_dst;
++#ifdef AMIGAAGA
++	// Last codec 37/47 frame, still in the codec buffer: it is copied into
++	// _dst only when something draws on _dst or reads it (ensureDst()), so
++	// frames that are skipped (most of them on a 68020) cost no 64 KB copy.
++	const byte *_frameSrc;
++	byte *_frameDst;
++	int32 _frameSrcSize;
++	void ensureDst();
++	// Subtitles waiting for the frame to be copied out of the codec buffer
++	struct DeferredText {
++		Common::String str;
++		int fontId, color, posX, posY;
++		Common::Rect clip;
++		TextStyleFlags flags;
++		bool wrap;
++	};
++	Common::Array<DeferredText> _deferredTexts;
++#endif
+ 	bool _updateNeeded;
+ 	bool _warpNeeded;
+ 	int _palDirtyMin, _palDirtyMax;

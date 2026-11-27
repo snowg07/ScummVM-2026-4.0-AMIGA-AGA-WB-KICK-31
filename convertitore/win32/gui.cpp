@@ -1,0 +1,566 @@
+/* ScummVM-AGA Convertitore - prepares adventure games for ScummVM on the Amiga 1200
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Windows interface (Win32, no other libraries): a window where the game's
+ * ZIP is dropped, the output folder and formats are chosen, and the
+ * conversion runs in a worker thread with a progress bar and a log.
+ *
+ * With two or more arguments the program works from the command prompt:
+ *   ScummVM-AGA-Convertitore.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]
+ * With one argument (a file dropped on the .exe icon) the window opens with
+ * that file already chosen.
+ */
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+
+#include <windows.h>
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+
+#include <atomic>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "../src/convert.h"
+#include "../src/payload.h"
+#include "resource.h"
+
+namespace {
+
+// ---------------------------------------------------------------- strings
+
+std::string toUtf8(const std::wstring &w) {
+	if (w.empty())
+		return std::string();
+	const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+	std::string s((size_t)n, '\0');
+	WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
+	return s;
+}
+
+std::wstring fromUtf8(const std::string &s) {
+	if (s.empty())
+		return std::wstring();
+	const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+	std::wstring w((size_t)n, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
+	return w;
+}
+
+std::wstring parentDir(const std::wstring &path) {
+	const size_t p = path.find_last_of(L"\\/");
+	return p == std::wstring::npos ? std::wstring() : path.substr(0, p);
+}
+
+// ---------------------------------------------------------------- window state
+
+enum {
+	IDC_DROP = 100, IDC_INPUT, IDC_BROWSE_IN, IDC_OUTPUT, IDC_BROWSE_OUT, IDC_NAME,
+	IDC_LHA, IDC_HDF, IDC_START, IDC_OPEN, IDC_PROGRESS, IDC_LOG, IDC_LBL_IN, IDC_LBL_OUT,
+	IDC_LBL_NAME, IDC_LBL_FMT, IDC_STATUS
+};
+
+enum {
+	WM_APP_LOG = WM_APP + 1,	// lParam: std::wstring* (deleted by the window)
+	WM_APP_PROGRESS,			// wParam: 0..1000, lParam: std::wstring* or null
+	WM_APP_DONE					// wParam: 1 ok, 0 error; lParam: std::wstring* summary
+};
+
+HWND g_wnd, g_drop, g_input, g_output, g_name, g_lha, g_hdf, g_start, g_open, g_progress, g_log, g_status;
+HFONT g_font, g_bigFont;
+HBRUSH g_dropBrush;
+int g_dpi = 96;
+HANDLE g_worker = nullptr;
+std::atomic<bool> g_cancel(false);
+std::wstring g_lastOutput;
+
+int S(int v) {	// scales a 96-dpi size
+	return MulDiv(v, g_dpi, 96);
+}
+
+std::wstring getText(HWND h) {
+	const int n = GetWindowTextLengthW(h);
+	std::wstring s((size_t)n + 1, L'\0');
+	GetWindowTextW(h, &s[0], n + 1);
+	s.resize((size_t)n);
+	return s;
+}
+
+void appendLog(const std::wstring &line) {
+	const int len = GetWindowTextLengthW(g_log);
+	SendMessageW(g_log, EM_SETSEL, len, len);
+	std::wstring t = (len ? L"\r\n" : L"") + line;
+	SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)t.c_str());
+	SendMessageW(g_log, EM_SCROLLCARET, 0, 0);
+}
+
+void setInput(const std::wstring &path) {
+	SetWindowTextW(g_input, path.c_str());
+	if (getText(g_output).empty())
+		SetWindowTextW(g_output, parentDir(path).c_str());
+	SetWindowTextW(g_drop, (L"Gioco scelto:\n" + path.substr(path.find_last_of(L"\\/") + 1)).c_str());
+}
+
+void setRunning(bool running) {
+	SetWindowTextW(g_start, running ? L"Annulla" : L"Converti");
+	for (HWND h : { g_input, g_output, g_name, g_lha, g_hdf })
+		EnableWindow(h, !running);
+	EnableWindow(GetDlgItem(g_wnd, IDC_BROWSE_IN), !running);
+	EnableWindow(GetDlgItem(g_wnd, IDC_BROWSE_OUT), !running);
+	DragAcceptFiles(g_wnd, !running);
+}
+
+// ---------------------------------------------------------------- worker
+
+struct Job {
+	conv::Options opt;
+};
+
+DWORD WINAPI worker(LPVOID param) {
+	Job *job = (Job *)param;
+	conv::Reporter rep;
+	rep.log = [](const std::string &s) {
+		PostMessageW(g_wnd, WM_APP_LOG, 0, (LPARAM) new std::wstring(fromUtf8(s)));
+	};
+	int lastPermille = -1;
+	std::string lastWhat;
+	rep.progress = [&](double f, const std::string &what) {
+		const int p = (int)(f * 1000);
+		if (p != lastPermille || what != lastWhat) {
+			lastPermille = p;
+			std::wstring *w = nullptr;
+			if (what != lastWhat) {
+				lastWhat = what;
+				w = new std::wstring(fromUtf8(what));
+			}
+			PostMessageW(g_wnd, WM_APP_PROGRESS, (WPARAM)p, (LPARAM)w);
+		}
+	};
+	rep.cancelled = []() { return g_cancel.load(); };
+	std::wstring *summary;
+	WPARAM ok = 0;
+	try {
+		const conv::Result r = conv::convertGame(job->opt, rep);
+		std::wstring s = L"Fatto: " + fromUtf8(conv::latin1ToUtf8(r.gameName)) + L" (" + fromUtf8(r.executable) + L").";
+		for (const std::string &w : r.warnings)
+			PostMessageW(g_wnd, WM_APP_LOG, 0, (LPARAM) new std::wstring(L"ATTENZIONE: " + fromUtf8(w)));
+		if (!r.lhaPath.empty())
+			s += L"\r\n  " + fromUtf8(r.lhaPath) + L"\r\n    da scompattare sull'Amiga (serve ScummVM-AGA installato con " + fromUtf8(r.executable) +
+				 L" e l'Assign ScummVM: alla sua cartella)";
+		if (!r.hdfPath.empty())
+			s += L"\r\n  " + fromUtf8(r.hdfPath) + L"\r\n    disco rigido per WinUAE / Amiga Forever, con ScummVM incluso: doppio clic su \"Gioca\"";
+		summary = new std::wstring(s);
+		ok = 1;
+	} catch (const std::exception &e) {
+		summary = new std::wstring(L"ERRORE: " + fromUtf8(e.what()));
+	}
+	PostMessageW(g_wnd, WM_APP_DONE, ok, (LPARAM)summary);
+	delete job;
+	return 0;
+}
+
+void startOrCancel() {
+	if (g_worker) {
+		g_cancel = true;
+		SetWindowTextW(g_status, L"Annullamento...");
+		return;
+	}
+	const std::wstring in = getText(g_input), out = getText(g_output);
+	if (in.empty()) {
+		MessageBoxW(g_wnd, L"Trascina nella finestra il file ZIP del gioco, oppure sceglilo con \"Sfoglia...\".",
+					L"ScummVM-AGA Convertitore", MB_ICONINFORMATION);
+		return;
+	}
+	if (out.empty()) {
+		MessageBoxW(g_wnd, L"Scegli la cartella in cui salvare i file per l'Amiga.", L"ScummVM-AGA Convertitore", MB_ICONINFORMATION);
+		return;
+	}
+	const bool lha = SendMessageW(g_lha, BM_GETCHECK, 0, 0) == BST_CHECKED;
+	const bool hdf = SendMessageW(g_hdf, BM_GETCHECK, 0, 0) == BST_CHECKED;
+	if (!lha && !hdf) {
+		MessageBoxW(g_wnd, L"Scegli almeno un formato: archivio LHA o disco HDF.", L"ScummVM-AGA Convertitore", MB_ICONINFORMATION);
+		return;
+	}
+	Job *job = new Job;
+	job->opt.input = toUtf8(in);
+	job->opt.outputDir = toUtf8(out);
+	job->opt.gameName = toUtf8(getText(g_name));
+	job->opt.makeLha = lha;
+	job->opt.makeHdf = hdf;
+	job->opt.payload = conv::payloadData();
+	job->opt.payloadSize = conv::payloadSize();
+	g_lastOutput = out;
+	g_cancel = false;
+	SetWindowTextW(g_log, L"");
+	SendMessageW(g_progress, PBM_SETPOS, 0, 0);
+	ShowWindow(g_open, SW_HIDE);
+	setRunning(true);
+	g_worker = CreateThread(nullptr, 0, worker, job, 0, nullptr);
+	if (!g_worker) {
+		delete job;
+		setRunning(false);
+		MessageBoxW(g_wnd, L"Impossibile avviare la conversione.", L"ScummVM-AGA Convertitore", MB_ICONERROR);
+	}
+}
+
+// ---------------------------------------------------------------- dialogs
+
+void browseInput() {
+	wchar_t file[MAX_PATH * 4] = L"";
+	OPENFILENAMEW ofn = {};
+	ofn.lStructSize = sizeof(ofn);
+	ofn.hwndOwner = g_wnd;
+	ofn.lpstrFilter = L"Archivi ZIP (*.zip)\0*.zip\0Tutti i file (*.*)\0*.*\0";
+	ofn.lpstrFile = file;
+	ofn.nMaxFile = sizeof(file) / sizeof(file[0]);
+	ofn.lpstrTitle = L"File ZIP del gioco";
+	ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+	if (GetOpenFileNameW(&ofn))
+		setInput(file);
+}
+
+bool pickFolder(std::wstring &result, const wchar_t *title) {
+	IFileOpenDialog *dlg = nullptr;
+	bool ok = false;
+	if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void **)&dlg))) {
+		DWORD opts = 0;
+		dlg->GetOptions(&opts);
+		dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+		dlg->SetTitle(title);
+		if (SUCCEEDED(dlg->Show(g_wnd))) {
+			IShellItem *item = nullptr;
+			if (SUCCEEDED(dlg->GetResult(&item))) {
+				PWSTR path = nullptr;
+				if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+					result = path;
+					CoTaskMemFree(path);
+					ok = true;
+				}
+				item->Release();
+			}
+		}
+		dlg->Release();
+		return ok;
+	}
+	// Older Windows: SHBrowseForFolder
+	BROWSEINFOW bi = {};
+	bi.hwndOwner = g_wnd;
+	bi.lpszTitle = title;
+	bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+	PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+	if (pidl) {
+		wchar_t path[MAX_PATH];
+		if (SHGetPathFromIDListW(pidl, path)) {
+			result = path;
+			ok = true;
+		}
+		CoTaskMemFree(pidl);
+	}
+	return ok;
+}
+
+// ---------------------------------------------------------------- layout
+
+HWND make(const wchar_t *cls, const wchar_t *text, DWORD style, int id, DWORD exStyle = 0) {
+	HWND h = CreateWindowExW(exStyle, cls, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, g_wnd,
+							 (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
+	SendMessageW(h, WM_SETFONT, (WPARAM)g_font, TRUE);
+	return h;
+}
+
+void layout() {
+	RECT rc;
+	GetClientRect(g_wnd, &rc);
+	const int m = S(12), w = rc.right - 2 * m, lh = S(23), bw = S(96), gap = S(6);
+	int y = m;
+	MoveWindow(g_drop, m, y, w, S(70), TRUE);
+	y += S(70) + S(10);
+	const int lw = S(118);
+	auto row = [&](int lblId, HWND edit, int btnId) {
+		MoveWindow(GetDlgItem(g_wnd, lblId), m, y + S(3), lw, lh, TRUE);
+		const int ew = w - lw - (btnId ? bw + gap : 0);
+		MoveWindow(edit, m + lw, y, ew, lh, TRUE);
+		if (btnId)
+			MoveWindow(GetDlgItem(g_wnd, btnId), m + lw + ew + gap, y - 1, bw, lh + 2, TRUE);
+		y += lh + gap;
+	};
+	row(IDC_LBL_IN, g_input, IDC_BROWSE_IN);
+	row(IDC_LBL_OUT, g_output, IDC_BROWSE_OUT);
+	row(IDC_LBL_NAME, g_name, 0);
+	MoveWindow(GetDlgItem(g_wnd, IDC_LBL_FMT), m, y + S(3), lw, lh, TRUE);
+	MoveWindow(g_lha, m + lw, y, w - lw, lh, TRUE);
+	y += lh;
+	MoveWindow(g_hdf, m + lw, y, w - lw, lh, TRUE);
+	y += lh + S(10);
+	MoveWindow(g_start, m, y, S(120), S(30), TRUE);
+	MoveWindow(g_open, m + S(120) + gap, y, S(150), S(30), TRUE);
+	MoveWindow(g_status, m + S(280), y + S(7), w - S(280), lh, TRUE);
+	y += S(30) + S(8);
+	MoveWindow(g_progress, m, y, w, S(16), TRUE);
+	y += S(16) + S(8);
+	MoveWindow(g_log, m, y, w, rc.bottom - y - m, TRUE);
+}
+
+void createControls() {
+	NONCLIENTMETRICSW ncm = {};
+	ncm.cbSize = sizeof(ncm);
+	SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
+	LOGFONTW lf = ncm.lfMessageFont;
+	lf.lfHeight = -MulDiv(9, g_dpi, 72);
+	g_font = CreateFontIndirectW(&lf);
+	lf.lfHeight = -MulDiv(12, g_dpi, 72);
+	lf.lfWeight = FW_SEMIBOLD;
+	g_bigFont = CreateFontIndirectW(&lf);
+	g_dropBrush = CreateSolidBrush(RGB(232, 240, 250));
+
+	g_drop = make(L"STATIC", L"Trascina qui il file ZIP del gioco\n(con i file del gioco, l'audio e tutto il resto)",
+				  SS_CENTER | SS_CENTERIMAGE | SS_NOTIFY, IDC_DROP, WS_EX_CLIENTEDGE);
+	SendMessageW(g_drop, WM_SETFONT, (WPARAM)g_bigFont, TRUE);
+	make(L"STATIC", L"Gioco (ZIP):", 0, IDC_LBL_IN);
+	g_input = make(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_INPUT);
+	make(L"BUTTON", L"Sfoglia...", BS_PUSHBUTTON | WS_TABSTOP, IDC_BROWSE_IN);
+	make(L"STATIC", L"Salva in:", 0, IDC_LBL_OUT);
+	g_output = make(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_OUTPUT);
+	make(L"BUTTON", L"Cartella...", BS_PUSHBUTTON | WS_TABSTOP, IDC_BROWSE_OUT);
+	make(L"STATIC", L"Nome (facoltativo):", 0, IDC_LBL_NAME);
+	g_name = make(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_NAME);
+	SendMessageW(g_name, EM_SETCUEBANNER, TRUE, (LPARAM)L"dal nome del file ZIP");
+	make(L"STATIC", L"Crea:", 0, IDC_LBL_FMT);
+	g_lha = make(L"BUTTON", L"Archivio LHA, da scompattare sull'Amiga 1200", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_LHA);
+	g_hdf = make(L"BUTTON", L"Disco rigido HDF con ScummVM incluso (WinUAE, Amiga Forever)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_HDF);
+	SendMessageW(g_lha, BM_SETCHECK, BST_CHECKED, 0);
+	SendMessageW(g_hdf, BM_SETCHECK, BST_CHECKED, 0);
+	g_start = make(L"BUTTON", L"Converti", BS_DEFPUSHBUTTON | WS_TABSTOP, IDC_START);
+	g_open = make(L"BUTTON", L"Apri la cartella", BS_PUSHBUTTON | WS_TABSTOP, IDC_OPEN);
+	ShowWindow(g_open, SW_HIDE);
+	g_status = make(L"STATIC", L"", SS_LEFTNOWORDWRAP, IDC_STATUS);
+	g_progress = make(PROGRESS_CLASSW, L"", 0, IDC_PROGRESS);
+	SendMessageW(g_progress, PBM_SETRANGE32, 0, 1000);
+	g_log = make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, IDC_LOG);
+	SendMessageW(g_log, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0);
+	appendLog(L"ScummVM-AGA Convertitore: prepara i giochi di avventura (LucasArts, Sierra, Westwood, Revolution, Adventure Soft, "
+			  L"Coktel, Delphine e altri) per ScummVM sull'Amiga 1200.");
+	appendLog(L"1. Trascina nella finestra lo ZIP con i file del gioco (anche le edizioni Remastered e l'audio di ScummVM Tools).");
+	appendLog(L"2. Scegli dove salvare e i formati, poi premi \"Converti\".");
+	appendLog(L"Il programma riconosce il gioco e sceglie l'eseguibile di ScummVM-AGA adatto. Le tracce audio .ogg/.mp3/.flac "
+			  L"diventano WAV per Paula; i giochi non adatti (640x480, SCI32, ...) vengono segnalati.");
+}
+
+LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+	switch (msg) {
+	case WM_CREATE:
+		g_wnd = hwnd;
+		createControls();
+		DragAcceptFiles(hwnd, TRUE);
+		return 0;
+	case WM_SIZE:
+		layout();
+		return 0;
+	case DM_GETDEFID:	// Enter in a field (IsDialogMessage) presses "Converti"
+		return MAKELRESULT(IDC_START, DC_HASDEFID);
+	case WM_GETMINMAXINFO: {
+		MINMAXINFO *mmi = (MINMAXINFO *)lp;
+		mmi->ptMinTrackSize.x = S(560);
+		mmi->ptMinTrackSize.y = S(480);
+		return 0;
+	}
+	case WM_CTLCOLORSTATIC:
+		if ((HWND)lp == g_drop) {
+			SetBkColor((HDC)wp, RGB(232, 240, 250));
+			SetTextColor((HDC)wp, RGB(20, 60, 120));
+			return (LRESULT)g_dropBrush;
+		}
+		break;
+	case WM_DROPFILES: {
+		HDROP drop = (HDROP)wp;
+		wchar_t path[MAX_PATH * 4];
+		if (DragQueryFileW(drop, 0, path, sizeof(path) / sizeof(path[0])))
+			setInput(path);
+		DragFinish(drop);
+		return 0;
+	}
+	case WM_COMMAND:
+		switch (LOWORD(wp)) {
+		case IDC_BROWSE_IN:
+			browseInput();
+			return 0;
+		case IDC_DROP:
+			if (HIWORD(wp) == STN_CLICKED && !g_worker)
+				browseInput();
+			return 0;
+		case IDC_BROWSE_OUT: {
+			std::wstring dir;
+			if (pickFolder(dir, L"Cartella in cui salvare i file per l'Amiga"))
+				SetWindowTextW(g_output, dir.c_str());
+			return 0;
+		}
+		case IDC_START:
+			startOrCancel();
+			return 0;
+		case IDC_OPEN:
+			ShellExecuteW(hwnd, L"open", g_lastOutput.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+			return 0;
+		}
+		break;
+	case WM_APP_LOG: {
+		std::wstring *s = (std::wstring *)lp;
+		appendLog(*s);
+		delete s;
+		return 0;
+	}
+	case WM_APP_PROGRESS: {
+		SendMessageW(g_progress, PBM_SETPOS, wp, 0);
+		std::wstring *s = (std::wstring *)lp;
+		if (s) {
+			SetWindowTextW(g_status, s->c_str());
+			delete s;
+		}
+		return 0;
+	}
+	case WM_APP_DONE: {
+		std::wstring *s = (std::wstring *)lp;
+		WaitForSingleObject(g_worker, INFINITE);
+		CloseHandle(g_worker);
+		g_worker = nullptr;
+		setRunning(false);
+		appendLog(*s);
+		if (wp) {
+			SendMessageW(g_progress, PBM_SETPOS, 1000, 0);
+			SetWindowTextW(g_status, L"Conversione completata.");
+			ShowWindow(g_open, SW_SHOW);
+		} else {
+			SendMessageW(g_progress, PBM_SETPOS, 0, 0);
+			SetWindowTextW(g_status, g_cancel ? L"Conversione annullata." : L"Conversione non riuscita.");
+			if (!g_cancel)
+				MessageBoxW(hwnd, s->c_str(), L"ScummVM-AGA Convertitore", MB_ICONERROR);
+		}
+		delete s;
+		return 0;
+	}
+	case WM_CLOSE:
+		if (g_worker) {
+			if (MessageBoxW(hwnd, L"La conversione è in corso: interromperla?", L"ScummVM-AGA Convertitore",
+							MB_YESNO | MB_ICONQUESTION) != IDYES)
+				return 0;
+			g_cancel = true;
+			WaitForSingleObject(g_worker, 30000);
+		}
+		DestroyWindow(hwnd);
+		return 0;
+	case WM_DESTROY:
+		PostQuitMessage(0);
+		return 0;
+	}
+	return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// ---------------------------------------------------------------- command line
+
+void conPrint(const std::wstring &s) {
+	HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+	DWORD written;
+	if (h && h != INVALID_HANDLE_VALUE) {
+		if (!WriteConsoleW(h, s.c_str(), (DWORD)s.size(), &written, nullptr)) {
+			const std::string u = toUtf8(s);	// redirected to a file
+			WriteFile(h, u.data(), (DWORD)u.size(), &written, nullptr);
+		}
+	}
+}
+
+int runCommandLine(int argc, wchar_t **argv) {
+	AttachConsole(ATTACH_PARENT_PROCESS);
+	conv::Options opt;
+	std::vector<std::wstring> pos;
+	for (int i = 1; i < argc; i++) {
+		const std::wstring a = argv[i];
+		if (a == L"--name" && i + 1 < argc)
+			opt.gameName = toUtf8(argv[++i]);
+		else if (a == L"--no-lha")
+			opt.makeLha = false;
+		else if (a == L"--no-hdf")
+			opt.makeHdf = false;
+		else
+			pos.push_back(a);
+	}
+	if (pos.size() != 2) {
+		conPrint(L"\r\nUso: ScummVM-AGA-Convertitore.exe <gioco.zip|cartella> <cartella di uscita> [--name NOME] [--no-lha] [--no-hdf]\r\n");
+		return 2;
+	}
+	opt.input = toUtf8(pos[0]);
+	opt.outputDir = toUtf8(pos[1]);
+	opt.payload = conv::payloadData();
+	opt.payloadSize = conv::payloadSize();
+	conv::Reporter rep;
+	rep.log = [](const std::string &s) { conPrint(L"\r\n" + fromUtf8(s)); };
+	conPrint(L"\r\n");
+	try {
+		const conv::Result r = conv::convertGame(opt, rep);
+		for (const std::string &w : r.warnings)
+			conPrint(L"\r\nATTENZIONE: " + fromUtf8(w));
+		conPrint(L"\r\nOK: " + fromUtf8(conv::latin1ToUtf8(r.gameName)) + L" (" + fromUtf8(r.executable) + L")\r\n");
+		return 0;
+	} catch (const std::exception &e) {
+		conPrint(L"\r\nERRORE: " + fromUtf8(e.what()) + L"\r\n");
+		return 1;
+	}
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+	int argc = 0;
+	wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (argv && argc >= 3)
+		return runCommandLine(argc, argv);
+
+	SetProcessDPIAware();
+	CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+	INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES };
+	InitCommonControlsEx(&icc);
+	HDC dc = GetDC(nullptr);
+	g_dpi = GetDeviceCaps(dc, LOGPIXELSY);
+	ReleaseDC(nullptr, dc);
+
+	WNDCLASSEXW wc = {};
+	wc.cbSize = sizeof(wc);
+	wc.lpfnWndProc = wndProc;
+	wc.hInstance = inst;
+	wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP));
+	wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+								   GetSystemMetrics(SM_CYSMICON), 0);
+	wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+	wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+	wc.lpszClassName = L"ScummVMAGAConvertitore";
+	RegisterClassExW(&wc);
+	HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, wc.lpszClassName, L"ScummVM-AGA Convertitore", WS_OVERLAPPEDWINDOW,
+								CW_USEDEFAULT, CW_USEDEFAULT, S(720), S(600), nullptr, nullptr, inst, nullptr);
+	if (argv && argc == 2)
+		setInput(argv[1]);
+	if (argv)
+		LocalFree(argv);
+	ShowWindow(hwnd, show);
+	UpdateWindow(hwnd);
+
+	MSG msg;
+	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+		if (!IsDialogMessageW(hwnd, &msg)) {
+			TranslateMessage(&msg);
+			DispatchMessageW(&msg);
+		}
+	}
+	CoUninitialize();
+	return (int)msg.wParam;
+}
