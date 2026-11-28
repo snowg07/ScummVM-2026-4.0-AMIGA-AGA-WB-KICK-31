@@ -3,7 +3,10 @@ name: Publish release
 # Publishes the files of a branch "release/<name>" as a GitHub release, then
 # deletes the branch. The branch is based on main and holds release-files/:
 #   release.conf      TAG=<tag>, TITLE=<title>, TARGET=<commit for a new tag>,
-#                     DELETE_BRANCHES=<other branches to delete, space separated>
+#                     DELETE_BRANCHES=<other branches to delete, space separated>,
+#                     DELETE_TAGS=<tags to delete, space separated; a tag that
+#                     still has a release is kept>. Without TAG nothing is
+#                     published: the run only does the deletions.
 #   release-notes.md  optional: the description of a new release, or the new one
 #   any other file    attached to the release (a file with the same name is replaced)
 # A SHA256SUMS.txt, if present, is checked against the files before publishing.
@@ -30,8 +33,8 @@ jobs:
           set -euo pipefail
           cd release-files
           conf() { sed -n "s/^$1=//p" release.conf | head -n 1; }
-          TAG=$(conf TAG); TITLE=$(conf TITLE); TARGET=$(conf TARGET); DELETE=$(conf DELETE_BRANCHES)
-          [ -n "$TAG" ] || { echo "release.conf: TAG missing"; exit 1; }
+          TAG=$(conf TAG); TITLE=$(conf TITLE); TARGET=$(conf TARGET)
+          [ -n "$TAG" ] || { echo "No TAG in release.conf: nothing to publish"; exit 0; }
           mapfile -t FILES < <(ls -1 | grep -v -x -e release.conf -e release-notes.md || true)
           # check the files of this branch that SHA256SUMS.txt lists (the others are already in the release)
           if [ -f SHA256SUMS.txt ]; then
@@ -55,13 +58,22 @@ jobs:
           fi
           gh release view "$TAG" --repo "$REPO"
 
-      - name: Delete the temporary branches
+      - name: Delete old tags and the temporary branches
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
         run: |
+          TAGS=$(sed -n "s/^DELETE_TAGS=//p" release-files/release.conf 2>/dev/null | head -n 1)
+          for t in $TAGS; do
+            if gh release view "$t" --repo "$REPO" > /dev/null 2>&1; then
+              echo "Tag $t still has a release: kept"
+              continue
+            fi
+            echo "Deleting tag $t"
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$t" || echo "Could not delete tag $t"
+          done
           DELETE=$(sed -n "s/^DELETE_BRANCHES=//p" release-files/release.conf 2>/dev/null | head -n 1)
           for b in $DELETE "$BRANCH"; do
             echo "Deleting branch $b"
