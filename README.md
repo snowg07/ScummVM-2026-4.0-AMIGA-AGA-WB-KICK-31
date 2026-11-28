@@ -35,7 +35,7 @@ Everything is on the Releases page:
 - 8 MB of Fast RAM
 - Kickstart 3.1 and Workbench 3.x, with `mathieeedoubbas`, `mathieeedoubtrans` and `mathieeesingtrans` in `LIBS:`
 
-Full Throttle runs on a 14 MHz 68020 with 8 MB but the videos are very slow. The Dig demo runs out of memory with 8 MB after the intro. For those two a 68030 with 16 MB is better.
+Full Throttle and The Dig need more than 8 MB: only the Full Throttle demo runs with 8 MB, and on a 14 MHz 68020 its videos are very slow. The Dig demo runs out of memory with 8 MB after the intro. For those two use a 68030 or better with at least 16 MB of Fast RAM; Zorro III RAM works too.
 
 ## Building
 ```bash

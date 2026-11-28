@@ -62,16 +62,15 @@ REQUIREMENTS
     mathieeedoubbas.library, mathieeedoubtrans.library,
     mathieeesingtrans.library
 
-For Full Throttle and The Dig:
-- Full Throttle, minimum: A1200 68020 at 14 MHz with 8 MB of Fast RAM. The
-  game starts and is playable, but the videos are very slow (see
-  PERFORMANCE);
+For Full Throttle and The Dig, 8 MB of Fast RAM is not enough:
+- Full Throttle: the demo runs with 8 MB, the full game needs more memory.
+  On a 68020 at 14 MHz the videos are also very slow (see PERFORMANCE);
 - The Dig: with 8 MB of Fast RAM the demo stops for lack of memory after
   the opening video: its music is a single 2.4 MB resource, loaded into
-  memory all at once. The full game reads music and voices in pieces from
-  the .BUN files (not tested with 8 MB);
-- recommended for both: a 68030 (or better) accelerator with at least
-  16 MB.
+  memory all at once;
+- recommended for both: a 68030 (or better) with at least 16 MB of Fast
+  RAM. Zorro III RAM (A4000, or an A1200 with a Zorro III busboard) works
+  too.
 
 
 INSTALLATION
