@@ -1,0 +1,44 @@
+# Notes
+
+Things found along the way that are not obvious from the code.
+
+## Kickstart 3.1 math library
+`mathieeesingbas.library` V40 in the A1200 ROM is broken on machines without an FPU: `IEEESPMul` and `IEEESPDiv` point into the vector table itself and crash with guru 8000000B. `amigaaga-mathfix` patches the two vectors with software routines at startup and puts them back on exit. Details in [verification.md](verification.md).
+
+## Memory (8 MB Fast)
+- `-Os` everywhere, `-O2` only for the hot files listed in `amigaaga.mk`. The v7 executable went from 5.15 to 3.9 MB.
+- dlmalloc on top of `AllocMem` segments. libnix's malloc over exec `Allocate()` took more than half of the startup time.
+- Rebel Assault is left out of the v7 build (-0.38 MB).
+- The v7 resource cache is a quarter of the free memory at startup (`amiga_resource_cache`), not a fixed 6 MB.
+- Big audio buffers go to Chip RAM so the video codecs keep the Fast RAM.
+- The Dig demo still runs out of memory after the intro with 8 MB: its music is a single 2.4 MB `SOUN` resource loaded in one go. The full game streams from the `.BUN` files instead.
+
+## Speed (68020 at 14 MHz)
+- c2p only for the 32x8 tiles that really changed (compared while copying), in 68020 asm. A full 320x200 frame is about 105 ms.
+- `memcpy`/`memset` written for the 68020. libnix's ones always went through `CopyMem`, 15% of the time in videos.
+- iMuse Digital mixes at 11025 Hz, the rate Paula plays at, also in the path Full Throttle and the Dig demo use. `dimuse_sample_rate=22050` goes back to the original rate.
+- codec37 (both demos) in assembly, and the SMUSH frame is only copied out of the codec buffer when something draws over it. Full Throttle demo: from about 3.8 to 5.4 decoded frames per second.
+- `isDebugChannelEnabled()` returns at once when no channel was ever enabled. SCUMM calls it on every variable access, about 4% of the time in v6 games.
+- The first start of a game went from 105 s to under 4 s: no BDF font scaling in soft-float, dlmalloc, GUI theme loaded only when the menu is opened.
+
+## Audio
+Paula is refilled by a separate process ("ScummVM audio", priority 5) waiting on the `audio.device` reply. Before, refills only happened when the main loop called `update()`, and heavy scenes (up to 470 ms between calls) ran the buffers dry. Buffers are 2048 samples. `amiga_audio_task=false` goes back to polling.
+
+## Workbench start
+libnix passes `argc == 0` and the WBStartup message. `main()` builds a fake argv: with a project icon whose default tool is ScummVM (the Converter's "Play" icon) or a drawer shift-clicked together with ScummVM, it becomes `--path=<drawer> --auto-detect`. A relative default tool such as `ScummVM/ScummVM-Misc` is resolved from the project's drawer by Workbench 3.1, which is what the standalone LHA relies on.
+
+## Long paths and Lock()
+`Lock(path.c_str(), ...)` on a temporary string breaks with the `<proto/dos.h>` inline macros: the temporary dies before the call. Up to 23 characters the string lives inside the object and it works by luck, longer paths are on the heap, already freed, and `Lock()` gets an empty name (so it locks the current directory). Fixed with named locals in `amigaos3-fs.cpp`.
+
+## Out of memory
+ScummVM is built without exceptions, but libstdc++'s `operator new` still throws `std::bad_alloc`, and the default `abort()` skips the exit list: audio process left running, screen open, memory lost. `std::set_terminate()` now goes through `fatalError()`.
+
+## FS-UAE
+With a host folder as hard disk, FS-UAE sometimes loses the completion of a DOS packet under heavy host load and the emulated program stalls for seconds (or for good). It has nothing to do with ScummVM. Use HDF images for long tests.
+
+## Measurements
+FS-UAE, cycle-exact A1200, 68020 at 14 MHz, 8 MB Fast, Kickstart and Workbench 3.1:
+- normal scenes 15-20 updates per second, full-screen redraws 3-4 fps;
+- Full Throttle demo (`DEMO-PTA.SAN`, 909 frames, 10 fps nominal): 909 frames in about 170 s;
+- The Dig demo (`DEMOFRNT.SAN`, 985 frames, 15 fps nominal): 985 frames in about 182 s;
+- first opening of the ScummVM menu: about 25 s (theme parsing).

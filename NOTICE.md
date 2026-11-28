@@ -111,4 +111,4 @@ The compiler is GCC for m68k-amigaos, which `toolchain.sh` extracts from the spe
 ## What is not included
 The following are not included and must not be distributed with this project: games, Kickstart, Workbench, the AmigaOS development kit (NDK). They are protected by copyright, and the original copies are required.
 
-`docs/REA-VERIFICATION.md` documents a defect in the `mathieeesingbas.library` of Kickstart 3.1. It contains only addresses and an 18-byte table, not the ROM code.
+`docs/verification.md` documents a defect in the `mathieeesingbas.library` of Kickstart 3.1. It contains only addresses and an 18-byte table, not the ROM code.
