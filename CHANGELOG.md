@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026.4.0-aga3 (2026-11-28)
-- Source comments and docs tidied up. No functional changes.
+- Fixed some comments and docs.
 
 ## 2026.4.0-aga2 (2026-11-28)
 - Converter: optional standalone LHA (`<game>-standalone.lha`). It holds the game plus its own copy of the right ScummVM executable in a `ScummVM` drawer, so it can be unpacked anywhere on a real Amiga and started with "Play", no install and no assign needed.
