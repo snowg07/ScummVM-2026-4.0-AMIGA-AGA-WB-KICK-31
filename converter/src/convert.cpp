@@ -22,6 +22,7 @@
 #include <cctype>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace conv {
@@ -179,6 +180,55 @@ std::vector<PayloadFile> readPayload(const uint8_t *data, size_t size) {
 	}
 	return files;
 }
+
+/**
+ * The files of the embedded package that one game needs: its executable, the
+ * engine's files in data/ and the documents (not the sources, not the shell
+ * scripts). Used by the HDF and by the standalone LHA.
+ */
+struct GamePackage {
+	std::vector<PayloadFile> files;
+	std::vector<std::string> missingData;	// data/ files the engine needs and the package lacks
+};
+
+GamePackage gamePackage(const Options &opt, const std::string &executable, const std::string &engine) {
+	if (!opt.payload || !opt.payloadSize)
+		throw Error("The ScummVM-AGA package built into the program is missing.");
+	std::set<std::string> dataFiles;
+	for (const std::string &d : engineDataFiles(engine))
+		dataFiles.insert(d);
+	GamePackage pkg;
+	bool haveExe = false;
+	for (PayloadFile &f : readPayload(opt.payload, opt.payloadSize)) {
+		if (startsWithNoCase(f.path, "Source/") || extension(f.path) == "sh")
+			continue;
+		if (f.executable && f.path != executable)
+			continue;
+		if (startsWithNoCase(f.path, "data/") && !dataFiles.erase(toLower(baseName(f.path))))
+			continue;
+		haveExe = haveExe || f.executable;
+		pkg.files.push_back(std::move(f));
+	}
+	if (!haveExe)
+		throw Error("The ScummVM-AGA package built into the program does not contain " + executable + ".");
+	pkg.missingData.assign(dataFiles.begin(), dataFiles.end());
+	return pkg;
+}
+
+/** Where the sources are: the HDF and the standalone LHA carry the executable without its sources (GPL). */
+const char *const kSourcesText =
+	"ScummVM-AGA: unofficial port of ScummVM 2026.4.0 to AGA Amigas.\n"
+	"\n"
+	"ScummVM and this port are free software, distributed under the GNU\n"
+	"General Public License, version 3 or later (see COPYING). The changes\n"
+	"to ScummVM and the new files are copyright 2026 Danny Ghost.\n"
+	"\n"
+	"The corresponding sources, with the instructions to rebuild the\n"
+	"executables, are at\n"
+	"  https://github.com/snowg07/ScummVM-2026-4.0-AMIGA-AGA-WB-KICK-31\n"
+	"(see its Releases page), together with the official ScummVM 2026.4.0\n"
+	"sources:\n"
+	"  https://downloads.scummvm.org/frs/scummvm/2026.4.0/scummvm-2026.4.0.zip\n";
 
 } // namespace
 
@@ -435,15 +485,24 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		}
 	};
 
-	// ---- LHA
-	PartialOutput lhaOut, hdfOut;
-	if (opt.makeLha) {
-		rep.step(0.6, "Creating the LHA archive");
-		res.lhaPath = joinPath(opt.outputDir, latin1ToUtf8(name) + ".lha");
-		lhaOut.path = res.lhaPath;
-		LhaWriter lha(res.lhaPath);
-		lha.addData(name + ".info", makeIcon(IconKind::Drawer));
-		lha.addDirectory(name);
+	// The formats share the second part of the progress bar
+	const int formats = (opt.makeLha ? 1 : 0) + (opt.makeHdf ? 1 : 0) + (opt.makeStandalone ? 1 : 0);
+	const double span = 0.4 / std::max(formats, 1);
+	double base = 0.6;
+
+	// The package files of this game, read once for the HDF and the standalone LHA
+	std::unique_ptr<GamePackage> pkg;
+	auto package = [&]() -> const GamePackage & {
+		if (!pkg) {
+			pkg.reset(new GamePackage(gamePackage(opt, res.executable, engine)));
+			for (const std::string &d : pkg->missingData)
+				res.warnings.push_back("The built-in package does not contain data/" + d + ", which the game needs.");
+		}
+		return *pkg;
+	};
+
+	// The game drawer into an LHA archive, except the top level file 'skip'
+	auto addGameTree = [&](LhaWriter &lha, double from, double to, const std::string &skip) {
 		const std::vector<std::string> tree = listTree(gameDir);
 		size_t i = 0;
 		for (const std::string &rel : tree) {
@@ -451,49 +510,46 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 			const std::string a = toLatin1(rel, true);
 			if (rel.back() == '/') {
 				lha.addDirectory(name + "/" + a.substr(0, a.size() - 1));
-			} else {
+			} else if (a != skip) {
 				Reporter sub = rep;
 				lha.addFile(name + "/" + a, joinPath(gameDir, rel), sub);
 			}
-			rep.step(0.6 + 0.25 * (++i) / tree.size(), "LHA archive: " + rel);
+			rep.step(from + (to - from) * (++i) / tree.size(), "LHA archive: " + rel);
 		}
+	};
+
+	// ---- LHA
+	PartialOutput lhaOut, hdfOut, standaloneOut;
+	if (opt.makeLha) {
+		rep.step(base, "Creating the LHA archive");
+		res.lhaPath = joinPath(opt.outputDir, latin1ToUtf8(name) + ".lha");
+		lhaOut.path = res.lhaPath;
+		LhaWriter lha(res.lhaPath);
+		lha.addData(name + ".info", makeIcon(IconKind::Drawer));
+		lha.addDirectory(name);
+		addGameTree(lha, base, base + span, "");
 		lha.addData(name + "/Play.info", makeIcon(IconKind::Project, "ScummVM:" + res.executable));
 		lha.close();
 		rep.info("Created " + res.lhaPath);
+		base += span;
 	}
 
 	// ---- HDF
 	if (opt.makeHdf) {
-		if (!opt.payload || !opt.payloadSize)
-			throw Error("The ScummVM-AGA package built into the program is missing: cannot create the HDF disk.");
-		rep.step(0.85, "Creating the HDF disk");
+		rep.step(base, "Creating the HDF disk");
+		const GamePackage &p = package();
 		res.hdfPath = joinPath(opt.outputDir, latin1ToUtf8(name) + ".hdf");
 		hdfOut.path = res.hdfPath;
 		const std::string volume = amigaName(name, 30);
 		FfsImage img(volume);
 		img.addData("disk.info", makeIcon(IconKind::Disk));
 		// only what this game needs: its executable, the engine's files in data/, the documents
-		std::set<std::string> dataFiles;
-		for (const std::string &d : engineDataFiles(engine))
-			dataFiles.insert(d);
-		bool haveExe = false;
-		for (PayloadFile &f : readPayload(opt.payload, opt.payloadSize)) {
-			if (startsWithNoCase(f.path, "Source/") || extension(f.path) == "sh")
-				continue;
-			if (f.executable && f.path != res.executable)
-				continue;
-			if (startsWithNoCase(f.path, "data/") && !dataFiles.erase(toLower(baseName(f.path))))
-				continue;
+		for (const PayloadFile &f : p.files) {
 			img.addData(f.path, f.data);
-			if (f.executable) {
+			if (f.executable)
 				img.addData(f.path + ".info", makeIcon(IconKind::Tool));
-				haveExe = true;
-			}
 		}
-		if (!haveExe)
-			throw Error("The ScummVM-AGA package built into the program does not contain " + res.executable + ".");
-		for (const std::string &d : dataFiles)
-			res.warnings.push_back("The built-in package does not contain data/" + d + ", which the game needs.");
+		img.addData("Sources.txt", textBytes(kSourcesText));
 		img.addDirectory("saves");
 		img.addData(name + ".info", makeIcon(IconKind::Drawer));
 		img.addDirectory(name);
@@ -508,12 +564,62 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		// room for saves and the configuration: 10% of the game, at least 2 MB
 		const uint64_t freeBytes = std::max<uint64_t>(2 * 1024 * 1024, res.gameBytes / 10);
 		Reporter sub = rep;
-		sub.progress = [&](double f, const std::string &w) { rep.step(0.85 + 0.15 * f, w); };
+		sub.progress = [&](double f, const std::string &w) { rep.step(base + span * f, w); };
 		img.write(res.hdfPath, freeBytes, sub);
 		rep.info("Created " + res.hdfPath + format(" (%u MB, volume %s:)", (unsigned)(fileSize(res.hdfPath) >> 20), latin1ToUtf8(volume).c_str()));
+		base += span;
 	}
 
-	lhaOut.done = hdfOut.done = true;
+	// ---- Standalone LHA: the game drawer with its own copy of ScummVM in the
+	// drawer "ScummVM" inside it, which is the executable's PROGDIR: (scummvm.ini,
+	// saves/ and data/ go there). The "Play" icon names it relative to the game
+	// drawer, so the archive works wherever it is unpacked, without installing
+	// ScummVM-AGA or the ScummVM: assign.
+	if (opt.makeStandalone) {
+		rep.step(base, "Creating the standalone LHA archive");
+		const GamePackage &p = package();
+		res.standalonePath = joinPath(opt.outputDir, latin1ToUtf8(name) + "-standalone.lha");
+		standaloneOut.path = res.standalonePath;
+		const std::string svm = name + "/ScummVM";
+		LhaWriter lha(res.standalonePath);
+		lha.addData(name + ".info", makeIcon(IconKind::Drawer));
+		lha.addDirectory(name);
+		addGameTree(lha, base, base + span * 0.7, "Play");
+		lha.addData(name + "/Play", textBytes(
+			"Double-click the \"Play\" icon to start " + latin1ToUtf8(name) + ".\n"
+			"\n"
+			"ScummVM is included, in the ScummVM drawer next to this icon: nothing\n"
+			"needs to be installed. Saved games and settings are kept there too.\n"
+			"\n"
+			"From the Shell, in this drawer:\n"
+			"  ScummVM/" + res.executable + " --path=<this drawer> --auto-detect\n"
+			"\n"
+			"Prepared by the ScummVM-AGA Converter.\n"));
+		lha.addData(name + "/Play.info", makeIcon(IconKind::Project, "ScummVM/" + res.executable));
+		lha.addData(svm + ".info", makeIcon(IconKind::Drawer));
+		lha.addDirectory(svm);
+		std::set<std::string> dirs;
+		size_t i = 0;
+		for (const PayloadFile &f : p.files) {
+			rep.checkCancel();
+			const std::string d = dirName(f.path);
+			if (!d.empty() && dirs.insert(d).second)
+				lha.addDirectory(svm + "/" + d);
+			lha.addData(svm + "/" + f.path, f.data);
+			if (f.executable)
+				lha.addData(svm + "/" + f.path + ".info", makeIcon(IconKind::Tool));
+			else if (f.path == "README-AGA.txt")
+				lha.addData(svm + "/README-AGA.txt.info", makeIcon(IconKind::Project, "SYS:Utilities/MultiView"));
+			rep.step(base + span * (0.7 + 0.3 * (++i) / p.files.size()), "Standalone LHA archive: ScummVM/" + latin1ToUtf8(f.path));
+		}
+		lha.addData(svm + "/Sources.txt", textBytes(kSourcesText));
+		lha.addDirectory(svm + "/saves");
+		lha.close();
+		rep.info("Created " + res.standalonePath);
+		base += span;
+	}
+
+	lhaOut.done = hdfOut.done = standaloneOut.done = true;
 	rep.step(1.0, "Done");
 	return res;
 }

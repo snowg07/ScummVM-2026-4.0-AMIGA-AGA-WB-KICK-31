@@ -147,6 +147,10 @@ as you bought or downloaded it. The program:
   extracted on the Amiga (it needs ScummVM-AGA installed with that
   executable, and the ScummVM: assign), and/or <game>.hdf, a hard disk
   for WinUAE or Amiga Forever with the executable already inside;
+- on request creates <game>-standalone.lha, for a real Amiga without
+  ScummVM-AGA: unpacked anywhere, it is the game's drawer with the
+  "Play" icon and a ScummVM drawer inside with the executable it needs.
+  Nothing to install; saved games stay in that drawer;
 - converts .ogg/.mp3/.flac tracks to WAV for Paula, rebuilds the audio
   of SCUMM games and of Flight of the Amazon Queen CD (including the free
   Italian version) that was compressed with ScummVM Tools, and extracts

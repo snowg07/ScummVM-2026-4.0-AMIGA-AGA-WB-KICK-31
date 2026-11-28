@@ -4,7 +4,8 @@ A program for Windows (and Linux, from the command line) that prepares adventure
 
 You drag the **ZIP with the game** (game files, audio and everything else) into the window. The program produces:
 - **`<game>.lha`**: the game drawer with a **"Play"** icon, to be unpacked on the Amiga. The icon starts the right executable (`ScummVM:ScummVM`, `ScummVM:ScummVM-Sierra`, ...), so it needs `Assign ScummVM: <ScummVM-AGA drawer>`, which the floppy installer adds to `S:User-Startup` by itself, and that executable installed;
-- **`<game>.hdf`**: a virtual hard disk for WinUAE or Amiga Forever with **the ScummVM-AGA executable already inside** (only the one the game needs, with its files in `data/`) and the game ready to play. Mount it as a second disk, open the game drawer and double-click "Play".
+- **`<game>.hdf`**: a virtual hard disk for WinUAE or Amiga Forever with **the ScummVM-AGA executable already inside** (only the one the game needs, with its files in `data/`) and the game ready to play. Mount it as a second disk, open the game drawer and double-click "Play";
+- **`<game>-standalone.lha`** (optional, "LHA archive with ScummVM included"): for giving a single game to someone with a real Amiga. Unpacked anywhere, it is the game drawer with the "Play" icon and a `ScummVM` drawer inside it holding the executable the game needs, its `data/` files, `saves/` and the documents. Nothing to install and no assign: "Play" names its default tool relative to the game drawer (`ScummVM/<executable>`), and the executable keeps `scummvm.ini` and the saved games in that drawer. Each archive carries its own copy of ScummVM (about 2 MB packed).
 
 ## What it does
 - **Input:** a ZIP file (including zip64 and over 4 GB) or a folder. The game is also searched for in subfolders.
@@ -22,20 +23,21 @@ You drag the **ZIP with the game** (game files, audio and everything else) into 
 - **LHA:** lh5 compression with headers compatible with LhA for Amiga.
 - **HDF:** FFS filesystem (`DOS\1`) without RDB, with the geometry WinUAE uses for these files (32 sectors, 1 head, 2 reserved blocks), and 10% free space (at least 2 MB) for saved games. It is not bootable: Kickstart and Workbench cannot be distributed.
 - **Icons:** Workbench `.info` icons (drawer, disk, tool, project) written by the program.
+- **Sources:** the HDF and the standalone LHA, which carry a ScummVM-AGA executable, include `Sources.txt` with the license and where the corresponding sources are.
 
 ## Usage
 **Windows:** `ScummVM-AGA-Converter.exe`, a single file with nothing to install.
 1. drag the ZIP into the window (or onto the program's icon), or use "Browse...";
-2. choose the output folder and the formats;
+2. choose the output folder and the formats (the standalone LHA is off by default);
 3. press "Convert".
 
 From the command line (Windows and Linux):
 ```
-ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]
-scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]
+ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
+scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
 scummvm-aga-conv             <game.zip|folder> --detect
 ```
-`--detect` only reports which game it found, with engine, executable and folder.
+`--standalone` also creates `<game>-standalone.lha`. `--detect` only reports which game it found, with engine, executable and folder.
 
 ## Building
 ```bash

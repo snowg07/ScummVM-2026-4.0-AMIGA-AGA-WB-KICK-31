@@ -26,6 +26,8 @@ int main(int argc, char **argv) {
 			opt.makeLha = false;
 		else if (a == "--no-hdf")
 			opt.makeHdf = false;
+		else if (a == "--standalone")
+			opt.makeStandalone = true;
 		else if (a == "--detect")
 			opt.detectOnly = true;
 		else if (a == "--payload" && i + 1 < argc)
@@ -38,8 +40,9 @@ int main(int argc, char **argv) {
 	if (pos.size() != 2) {
 		fprintf(stderr,
 				"ScummVM-AGA Converter: prepares an adventure game for ScummVM on the Amiga 1200.\n"
-				"Usage: %s <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]\n"
-				"       %s <game.zip|folder> --detect   (only tells which game and which executable)\n", argv[0], argv[0]);
+				"Usage: %s <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]\n"
+				"       %s <game.zip|folder> --detect   (only tells which game and which executable)\n"
+				"--standalone also creates <name>-standalone.lha, the game with ScummVM included.\n", argv[0], argv[0]);
 		return 2;
 	}
 	opt.input = pos[0];

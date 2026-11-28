@@ -9,6 +9,7 @@
   - three add-on sets renamed: `ScummVM-Europe`, `ScummVM-Misc`, `ScummVM-90s`.
 - Repository: `converter/`, `installer/install.c`, `variants.txt`, `STATUS.md`, `PLAN.md`, `docs/REA-VERIFICATION.md`.
 - **Converter fix (after release aga1):** a game name of 26 characters made the drawer icon `<name>.info` 31 characters long; the HDF writer shortened it to 30, so the icon pointed to a drawer that does not exist ("This drawer cannot be opened" on Workbench). The game drawer name is now at most 25 characters.
+- **Standalone LHA in the Converter** (`--standalone`, a third check box in the window): `<game>-standalone.lha` with the game drawer, the "Play" icon and a `ScummVM` drawer inside it with the game's executable, its `data/` files, `saves/`, the documents and `Sources.txt`. "Play" has the relative default tool `ScummVM/<executable>`: Workbench 3.1 (ROM workbench.library) resolves it from the project's drawer. Tested in FS-UAE with the user's Workbench 3.1, the game unpacked into `SYS:WBStartup` (opened at startup like a double-click): Beneath a Steel Sky (with `data/sky.cpt`), The Black Hole and King's Quest IV start, and `scummvm.ini` is written in the game's `ScummVM` drawer. The HDF now also carries `Sources.txt`.
 
 ## Progress (2026-11-27, stutter-free audio, Converter, floppy disks)
 - **Audio in a separate process** (`backends/mixer/amigaaga/amigaaga-mixer.cpp`):

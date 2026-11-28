@@ -10,7 +10,7 @@
  * conversion runs in a worker thread with a progress bar and a log.
  *
  * With two or more arguments the program works from the command prompt:
- *   ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]
+ *   ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
  * With one argument (a file dropped on the .exe icon) the window opens with
  * that file already chosen.
  */
@@ -69,7 +69,7 @@ std::wstring parentDir(const std::wstring &path) {
 
 enum {
 	IDC_DROP = 100, IDC_INPUT, IDC_BROWSE_IN, IDC_OUTPUT, IDC_BROWSE_OUT, IDC_NAME,
-	IDC_LHA, IDC_HDF, IDC_START, IDC_OPEN, IDC_PROGRESS, IDC_LOG, IDC_LBL_IN, IDC_LBL_OUT,
+	IDC_LHA, IDC_HDF, IDC_STANDALONE, IDC_START, IDC_OPEN, IDC_PROGRESS, IDC_LOG, IDC_LBL_IN, IDC_LBL_OUT,
 	IDC_LBL_NAME, IDC_LBL_FMT, IDC_STATUS
 };
 
@@ -79,7 +79,7 @@ enum {
 	WM_APP_DONE					// wParam: 1 ok, 0 error; lParam: std::wstring* summary
 };
 
-HWND g_wnd, g_drop, g_input, g_output, g_name, g_lha, g_hdf, g_start, g_open, g_progress, g_log, g_status;
+HWND g_wnd, g_drop, g_input, g_output, g_name, g_lha, g_hdf, g_standalone, g_start, g_open, g_progress, g_log, g_status;
 HFONT g_font, g_bigFont;
 HBRUSH g_dropBrush;
 int g_dpi = 96;
@@ -116,7 +116,7 @@ void setInput(const std::wstring &path) {
 
 void setRunning(bool running) {
 	SetWindowTextW(g_start, running ? L"Cancel" : L"Convert");
-	for (HWND h : { g_input, g_output, g_name, g_lha, g_hdf })
+	for (HWND h : { g_input, g_output, g_name, g_lha, g_hdf, g_standalone })
 		EnableWindow(h, !running);
 	EnableWindow(GetDlgItem(g_wnd, IDC_BROWSE_IN), !running);
 	EnableWindow(GetDlgItem(g_wnd, IDC_BROWSE_OUT), !running);
@@ -162,6 +162,8 @@ DWORD WINAPI worker(LPVOID param) {
 				 L" and the Assign ScummVM: to its drawer)";
 		if (!r.hdfPath.empty())
 			s += L"\r\n  " + fromUtf8(r.hdfPath) + L"\r\n    hard disk for WinUAE / Amiga Forever, with ScummVM included: double-click \"Play\"";
+		if (!r.standalonePath.empty())
+			s += L"\r\n  " + fromUtf8(r.standalonePath) + L"\r\n    to unpack anywhere on the Amiga, with ScummVM included: nothing to install, double-click \"Play\"";
 		summary = new std::wstring(s);
 		ok = 1;
 	} catch (const std::exception &e) {
@@ -190,8 +192,9 @@ void startOrCancel() {
 	}
 	const bool lha = SendMessageW(g_lha, BM_GETCHECK, 0, 0) == BST_CHECKED;
 	const bool hdf = SendMessageW(g_hdf, BM_GETCHECK, 0, 0) == BST_CHECKED;
-	if (!lha && !hdf) {
-		MessageBoxW(g_wnd, L"Choose at least one format: LHA archive or HDF disk.", L"ScummVM-AGA Converter", MB_ICONINFORMATION);
+	const bool standalone = SendMessageW(g_standalone, BM_GETCHECK, 0, 0) == BST_CHECKED;
+	if (!lha && !hdf && !standalone) {
+		MessageBoxW(g_wnd, L"Choose at least one format: LHA archive, HDF disk or standalone LHA archive.", L"ScummVM-AGA Converter", MB_ICONINFORMATION);
 		return;
 	}
 	Job *job = new Job;
@@ -200,6 +203,7 @@ void startOrCancel() {
 	job->opt.gameName = toUtf8(getText(g_name));
 	job->opt.makeLha = lha;
 	job->opt.makeHdf = hdf;
+	job->opt.makeStandalone = standalone;
 	job->opt.payload = conv::payloadData();
 	job->opt.payloadSize = conv::payloadSize();
 	g_lastOutput = out;
@@ -304,6 +308,8 @@ void layout() {
 	MoveWindow(g_lha, m + lw, y, w - lw, lh, TRUE);
 	y += lh;
 	MoveWindow(g_hdf, m + lw, y, w - lw, lh, TRUE);
+	y += lh;
+	MoveWindow(g_standalone, m + lw, y, w - lw, lh, TRUE);
 	y += lh + S(10);
 	MoveWindow(g_start, m, y, S(120), S(30), TRUE);
 	MoveWindow(g_open, m + S(120) + gap, y, S(150), S(30), TRUE);
@@ -341,6 +347,7 @@ void createControls() {
 	make(L"STATIC", L"Create:", 0, IDC_LBL_FMT);
 	g_lha = make(L"BUTTON", L"LHA archive, to unpack on the Amiga 1200", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_LHA);
 	g_hdf = make(L"BUTTON", L"HDF hard disk with ScummVM included (WinUAE, Amiga Forever)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_HDF);
+	g_standalone = make(L"BUTTON", L"LHA archive with ScummVM included (nothing to install on the Amiga)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_STANDALONE);
 	SendMessageW(g_lha, BM_SETCHECK, BST_CHECKED, 0);
 	SendMessageW(g_hdf, BM_SETCHECK, BST_CHECKED, 0);
 	g_start = make(L"BUTTON", L"Convert", BS_DEFPUSHBUTTON | WS_TABSTOP, IDC_START);
@@ -374,7 +381,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	case WM_GETMINMAXINFO: {
 		MINMAXINFO *mmi = (MINMAXINFO *)lp;
 		mmi->ptMinTrackSize.x = S(560);
-		mmi->ptMinTrackSize.y = S(480);
+		mmi->ptMinTrackSize.y = S(500);
 		return 0;
 	}
 	case WM_CTLCOLORSTATIC:
@@ -492,11 +499,13 @@ int runCommandLine(int argc, wchar_t **argv) {
 			opt.makeLha = false;
 		else if (a == L"--no-hdf")
 			opt.makeHdf = false;
+		else if (a == L"--standalone")
+			opt.makeStandalone = true;
 		else
 			pos.push_back(a);
 	}
 	if (pos.size() != 2) {
-		conPrint(L"\r\nUsage: ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf]\r\n");
+		conPrint(L"\r\nUsage: ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]\r\n");
 		return 2;
 	}
 	opt.input = toUtf8(pos[0]);
@@ -546,7 +555,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 	wc.lpszClassName = L"ScummVMAGAConverter";
 	RegisterClassExW(&wc);
 	HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, wc.lpszClassName, L"ScummVM-AGA Converter", WS_OVERLAPPEDWINDOW,
-								CW_USEDEFAULT, CW_USEDEFAULT, S(720), S(600), nullptr, nullptr, inst, nullptr);
+								CW_USEDEFAULT, CW_USEDEFAULT, S(720), S(620), nullptr, nullptr, inst, nullptr);
 	if (argv && argc == 2)
 		setInput(argv[1]);
 	if (argv)

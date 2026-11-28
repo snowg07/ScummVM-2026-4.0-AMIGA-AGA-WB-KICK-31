@@ -19,8 +19,10 @@ struct Options {
 	std::string gameName;		// optional: name of the Amiga drawer/volume
 	bool makeLha = true;
 	bool makeHdf = true;
+	/** <name>-standalone.lha: the game with its own copy of ScummVM, nothing to install. */
+	bool makeStandalone = false;
 	bool detectOnly = false;	// only recognise the game (Result: gameName, executable, engine, title)
-	/** ScummVM-AGA package (zip with the executables, data/, docs, ...) for the HDF. */
+	/** ScummVM-AGA package (zip with the executables, data/, docs, ...) for the HDF and the standalone LHA. */
 	const uint8_t *payload = nullptr;
 	size_t payloadSize = 0;
 };
@@ -31,12 +33,12 @@ struct Result {
 	std::string engine;			// ScummVM engine id: "scumm", "sci", ...
 	std::string title;			// full title when the variant is known
 	std::string root;			// folder of the game in the input (detectOnly)
-	std::string lhaPath, hdfPath;
+	std::string lhaPath, hdfPath, standalonePath;
 	std::vector<std::string> warnings;
 	uint64_t gameBytes = 0;
 };
 
-/** The whole conversion. Throws conv::Error with an Italian message. */
+/** The whole conversion. Throws conv::Error with a message for the user. */
 Result convertGame(const Options &opt, const Reporter &rep);
 
 /** Name of a CD audio track that ScummVM plays (track1.ogg, track01.flac, ...). */
