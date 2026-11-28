@@ -5,6 +5,8 @@ name: Publish release
 #   release.conf      TAG=<tag>  TITLE=<title, default the tag>
 #                     TARGET=<commit for a new tag, default main>
 #                     DELETE_BRANCHES=<more branches to delete, space separated>
+#                     DELETE_RELEASES=<old releases to delete with their tags,
+#                     space separated, only after a successful publish>
 #                     DELETE_TAGS=<tags to delete, space separated, kept if
 #                     they still have a release>
 #                     no TAG, no release, only the deletions
@@ -58,6 +60,21 @@ jobs:
               "${NOTES[@]}" --latest "${FILES[@]}"
           fi
           gh release view "$TAG" --repo "$REPO"
+
+      # only reached if the publish step went fine, so there is always a release left
+      - name: Delete old releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG=$(sed -n "s/^TAG=//p" release-files/release.conf | head -n 1)
+          OLD=$(sed -n "s/^DELETE_RELEASES=//p" release-files/release.conf | head -n 1)
+          for r in $OLD; do
+            if [ "$r" = "$TAG" ]; then echo "Not deleting $r, it is the release just published"; continue; fi
+            echo "Deleting release $r and its tag"
+            gh release delete "$r" --repo "$REPO" --cleanup-tag --yes || echo "Could not delete release $r"
+          done
 
       - name: Delete old tags and the temporary branches
         if: always()

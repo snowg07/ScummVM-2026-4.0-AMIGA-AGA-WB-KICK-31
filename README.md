@@ -46,7 +46,7 @@ Output in `work/dist/`: the `ScummVM-AGA/` drawer (engine data in `data/`, sourc
 
 Most of the code is built with `-Os`; only what runs per pixel, sample or frame gets `-O2` (see `amigaaga.mk`).
 
-Releases are published by `.github/workflows/publish-release.yml`: push a branch `release/<name>` based on `main` with a `release-files/` folder containing `release.conf` (`TAG`, `TITLE`, `TARGET`, optionally `DELETE_BRANCHES` and `DELETE_TAGS`; without `TAG` it only deletes), an optional `release-notes.md` and the files to attach. The branch is deleted afterwards.
+Releases are published by `.github/workflows/publish-release.yml`: push a branch `release/<name>` based on `main` with a `release-files/` folder containing `release.conf` (`TAG`, `TITLE`, `TARGET`, optionally `DELETE_RELEASES`, `DELETE_BRANCHES` and `DELETE_TAGS`; without `TAG` it only deletes), an optional `release-notes.md` and the files to attach. The branch is deleted afterwards.
 
 ## Layout
 - `src/backends/platform/amigaaga/`: OSystem and `main()`, timer, semaphores, dlmalloc, Chip RAM buffers, 68020 `memcpy`/`memset`, profiler, the Kickstart math fix, per-engine music defaults
