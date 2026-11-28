@@ -1,4 +1,4 @@
-// Host test of amigaaga-string.cpp against libc (random sizes/offsets/overlaps).
+// host test, amigaaga-string.cpp vs libc with random sizes/offsets/overlaps
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

@@ -1,8 +1,8 @@
-// 68020 test (run under vamos or on an Amiga): smushCodec37Proc_020
-// (engines/scumm/smush/codec37m68k.S) must produce the same frame as the C
-// proc3/proc4 With/WithoutFDFE() of codec37.cpp, copied here verbatim
-// (non-aligned macro variant, as on the 68020). Random code streams with all
-// block types (proc4 runs too), random motion tables, several frame sizes.
+// 68020 test, vamos or a real Amiga: smushCodec37Proc_020
+// (engines/scumm/smush/codec37m68k.S) vs the C proc3/proc4 With/WithoutFDFE()
+// of codec37.cpp, copied verbatim (unaligned macro variant, as used on the
+// 68020).  Random streams with every block type incl. proc4 runs, random
+// motion tables, a few frame sizes.
 //
 // m68k-amigaos-g++ -m68020 -msoft-float -mcrt=nix20 -O2 codec37_asm_test.cpp codec37m68k.S
 // vamos -C 68020 a.out
@@ -150,7 +150,7 @@ static int run(int width, int height, bool fdfe, int maxMotion, bool proc4 = fal
 	const int bw = (width + 3) / 4, bh = (height + 3) / 4, pitch = bw * 4;
 	const int frame = pitch * bh * 4;
 	const int margin = (maxMotion + 4) * pitch + 64;
-	// Two frames with margins around them, like _deltaBufs[0/1] in _deltaBuf
+	// two frames with margins around, like _deltaBufs[0/1] inside _deltaBuf
 	const int total = margin + frame + margin + frame + margin;
 	byte *refBuf = (byte *)malloc(total), *asmBuf = (byte *)malloc(total);
 	for (int i = 0; i < total; i++)
@@ -160,14 +160,14 @@ static int run(int width, int height, bool fdfe, int maxMotion, bool proc4 = fal
 	byte *asmCur = asmBuf + margin;
 	const int32 nextOffs = refPrev - refCur;
 
-	// Motion table: offsets inside +-maxMotion rows, any column alignment
+	// motion table: within +-maxMotion rows, any column alignment
 	for (int i = 0; i < 255; i++) {
 		const int dy = (int)(rnd() % (2 * maxMotion + 1)) - maxMotion;
 		const int dx = (int)(rnd() % 61) - 30;
 		_offsetTable[i] = (int16)(dy * pitch + dx);
 	}
 
-	// Code stream: worst case 17 bytes per block
+	// code stream, worst case 17 bytes per block
 	byte *stream = (byte *)malloc(bw * bh * 17 + 16);
 	byte *p = stream;
 	for (int b = 0; b < bw * bh; b++) {

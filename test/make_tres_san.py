@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Adds synthetic subtitles (TRES chunks) to a SMUSH movie, to test the
+"""Fake subtitles (TRES chunks) in an uncompressed SMUSH movie, for the
 deferred subtitle drawing of the AGA SMUSH player.
 
-Usage: make_tres_san.py <in.san> <out.san> <out.trs>
-Each frame gets a TRES chunk after its FOBJ: string 1 (centred) on frames
-0-29, 60-89, ..., string 2 (centred, word wrap in a box) on the others.
+make_tres_san.py <in.san> <out.san> <out.trs>
+TRES after each FOBJ, string 1 centred on frames 0-29, 60-89, ..., string 2
+(centred, wrapped in a box) on the rest.
 """
 import struct, sys
 
@@ -30,7 +30,7 @@ while pos + 8 <= len(data):
 	if tag != b'FRME':
 		out += tag + struct.pack('>I', size) + chunk + (b'\0' if size & 1 else b'')
 		continue
-	# Rebuild the frame: subchunks, then TRES after the FOBJ
+	# copy the subchunks, TRES right after the FOBJ
 	sub, p = bytearray(), 0
 	while p + 8 <= len(chunk):
 		st, ss = chunk[p:p + 4], struct.unpack('>I', chunk[p + 4:p + 8])[0]

@@ -1,6 +1,5 @@
-// 68020 test (run under vamos or on an Amiga): amigaC2P020 must produce the
-// same bitplanes as the C reference c2pRect, for full screens, sub-rects
-// and both separate and interleaved plane layouts.
+// 68020 test, vamos or a real Amiga: amigaC2P020 vs the C c2pRect.
+// full screen and sub-rects, separate and interleaved planes
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

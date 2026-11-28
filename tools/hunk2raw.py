@@ -1,27 +1,21 @@
 #!/usr/bin/env python3
 """hunk2raw.py - flatten an AmigaOS hunk executable into a relocated raw image.
 
-Pure standard library.  Run with ``python3 -I hunk2raw.py ...``.
+Standard library only, run with python3 -I.
 
-What it does
-  * parses HUNK_HEADER (0x3F3) incl. the resident-library list, the hunk
-    size table and its memory-flag bits (bit 30 = CHIP, bit 31 = FAST,
-    both set = an extra long with the full MEMF_ attribute mask follows);
-  * reads CODE (0x3E9), DATA (0x3EA), BSS (0x3EB) hunks, plus NAME (0x3E8),
-    UNIT (0x3E7), SYMBOL (0x3F0), DEBUG (0x3F1) and END (0x3F2);
-  * applies RELOC32 (0x3EC), RELOC32SHORT (0x3FC) and 0x3F7 (HUNK_DREL32,
-    which dos.library LoadSeg() treats as RELOC32SHORT in load files);
-    HUNK_RELRELOC32 (0x3FD) is applied as a PC-relative 32-bit fixup;
-  * lays the hunks out contiguously (8-byte aligned) from --base (default
-    0x00200000), zero-fills BSS and the uninitialised tail of CODE/DATA;
-  * writes the flat image (entry = start of hunk 0) and a JSON map.
+Reads HUNK_HEADER (resident lib list, size table with the memory bits:
+30 = CHIP, 31 = FAST, both = one more long with the MEMF_ mask),
+CODE/DATA/BSS and NAME, UNIT, SYMBOL, DEBUG, END.  Relocs: RELOC32,
+RELOC32SHORT, and 0x3F7 (HUNK_DREL32) the way LoadSeg() takes it in load
+files, as RELOC32SHORT.  RELRELOC32 is done as a PC-relative 32-bit fixup.
+Hunks go back to back, 8-byte aligned, from --base (0x00200000); BSS and
+the uninitialised tail of CODE/DATA are zeroed.  Writes the flat image
+(entry = start of hunk 0) and a JSON map.
 
-Usage
   python3 -I hunk2raw.py <exe> -o out.bin --map out.map.json [--base 0x200000]
   python3 -I hunk2raw.py <exe> --summary        # hunk table only, no output
 
-Exit status is non-zero on parse errors or when a relocated pointer falls
-outside the image (validation failure).
+exit 2 on parse errors, 1 if a relocated pointer lands outside its target hunk
 """
 
 import argparse
@@ -103,7 +97,7 @@ class Reader:
 
 
 def memflags_from_bits(top2, ext=None):
-    """Return (label, MEMF mask) for the two high bits of a size/type long."""
+    """(label, MEMF mask) from the top two bits of a size/type long."""
     if top2 == 0:
         return "ANY", MEMF_PUBLIC
     if top2 == 1:

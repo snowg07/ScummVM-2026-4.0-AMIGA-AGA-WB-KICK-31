@@ -23,14 +23,11 @@
 #define PLATFORM_AMIGAAGA_DLMALLOC_H
 
 /*
- * dlmalloc (Doug Lea, MIT-0) as the global malloc/free of the AmigaOS 3 AGA
- * port, replacing libnix's allocator: libnix sits on exec's Allocate(), whose
- * first-fit free lists made ScummVM's many small allocations extremely slow
- * on a 68020 (54% of the GUI theme loading time).
- *
- * System memory comes from exec AllocMem() through the MMAP hooks below
- * (non contiguous segments); every segment is tracked and released at exit,
- * as AmigaOS does not reclaim the memory of a program.
+ * dlmalloc (Doug Lea, MIT-0) as malloc/free for the AmigaOS 3 AGA port.
+ * libnix's allocator sits on exec Allocate(), first-fit lists, and with all
+ * of ScummVM's small allocations that was 54% of the GUI theme load time on
+ * a 68020. Segments come from AllocMem() via the MMAP hooks (not contiguous),
+ * tracked and freed at exit since the OS won't do it.
  */
 
 #ifdef __cplusplus
@@ -51,10 +48,9 @@ int amigaDlMunmap(void *ptr, unsigned long size);
 #define LACKS_SYS_MMAN_H 1
 #define LACKS_SYS_PARAM_H 1
 #define LACKS_TIME_H 1
-/* malloc()/free() are also called by the audio process (the mixer frees
-   finished channels and streams there): locks are exec SignalSemaphores,
-   initialised on first use. The first allocation happens in the main task
-   at startup, long before the audio process exists. */
+/* the audio process mallocs/frees too (mixer drops finished channels and
+   streams there), so locks are SignalSemaphores, set up on first use. That
+   is in the main task at startup, long before the audio process exists. */
 #include <exec/semaphores.h>
 struct AmigaMLock {
 	struct SignalSemaphore sem;

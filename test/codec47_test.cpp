@@ -1,13 +1,10 @@
-// 68020 test (run under vamos or on an Amiga): the Amiga version of the
-// codec47 decoder (engines/scumm/smush/codec47.cpp compiled with AMIGAAGA:
-// long fills, native order glyph tables) must decode the frames of real
-// SMUSH movies exactly like the original code.
+// 68020 test, vamos or a real Amiga: engines/scumm/smush/codec47.cpp built
+// with AMIGAAGA (long fills, glyph tables in native order) has to decode
+// exactly like the original.
 //
-// codec47.cpp is compiled twice into two namespaces (see run_codec47_test.sh):
-//   C47Ref: original code (AMIGAAGA undefined)
-//   C47New: Amiga code (AMIGAAGA defined)
-// Every codec 47 FOBJ of the given .san files is decoded with both decoders
-// and the frames are compared byte for byte.
+// run_codec47_test.sh compiles codec47.cpp twice, as C47Ref (no AMIGAAGA)
+// and C47New (AMIGAAGA).  Every codec 47 FOBJ of the .san files given, plus
+// some synthetic frames, goes through both, output compared byte for byte.
 #define FORBIDDEN_SYMBOL_ALLOW_ALL
 #include "common/scummsys.h"
 
@@ -103,8 +100,8 @@ static int runFile(const char *name) {
 	int w = 0, h = 0;
 	const int frames0 = frames, bad0 = bad;
 
-	// ANIM { AHDR, FRME { FOBJ, IACT, ... }, ... }; sizes big endian, chunks
-	// padded to even. Read one top level chunk at a time (vamos has little RAM).
+	// ANIM { AHDR, FRME { FOBJ, IACT, ... }, ... }, big endian sizes, chunks
+	// padded to even.  One top level chunk at a time, vamos is short on RAM
 	byte hdr[8];
 	fseek(f, 8, SEEK_SET);
 	while (fread(hdr, 1, 8, f) == 8) {
@@ -139,10 +136,9 @@ static int runFile(const char *name) {
 	return 0;
 }
 
-// Synthetic codec 47 streams (sub-codec 2) with every block type except the
-// motion copies, whose code the Amiga version does not change and which
-// could read outside the buffers with random vectors: fills (0xFE, 0xF8-0xFB),
-// glyphs (0xFD), copies from the previous buffer (0xFC) and sub-blocks (0xFF).
+// synthetic sub-codec 2 frames: fills (0xFE, 0xF8-0xFB), glyphs (0xFD), copy
+// from the previous buffer (0xFC), sub-blocks (0xFF).  No motion copies, the
+// Amiga code doesn't touch them and random vectors would run off the buffers
 static unsigned seed = 1234567;
 static unsigned rnd() { seed = seed * 1103515245u + 12345u; return seed >> 8; }
 

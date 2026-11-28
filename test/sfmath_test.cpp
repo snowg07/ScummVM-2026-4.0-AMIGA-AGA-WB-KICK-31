@@ -1,4 +1,4 @@
-// Host test: amigaSoftSPMul/Div must match the host FPU bit for bit.
+// host test: amigaSoftSPMul/Div bit for bit vs the host FPU (any NaN counts as NaN)
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -24,7 +24,7 @@ int main() {
 		0x7f7fffffu, 0xff7fffffu, 0x7f800000u, 0xff800000u, 0x7fc00000u, 0x40490fdbu, 0x00000002u, 0x00400000u, 0x33800000u, 0x4b800000u};
 	for (uint32_t a : specials) for (uint32_t b : specials) check(a, b);
 	for (int i = 0; i < 4000000; i++) check(rng(), rng());
-	// moderate exponents (typical values) and near-overflow/underflow ranges
+	// typical exponents, then tiny/denormal ones against moderate ones (underflow)
 	for (int i = 0; i < 2000000; i++) {
 		uint32_t a = (rng() & 0x807fffffu) | ((uint32_t)(100 + rng() % 56) << 23);
 		uint32_t b = (rng() & 0x807fffffu) | ((uint32_t)(100 + rng() % 56) << 23);

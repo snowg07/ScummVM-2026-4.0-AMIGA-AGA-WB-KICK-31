@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Maps the PC samples of PROGDIR:profile.bin (written by the amigaaga backend
-with --debuglevel=4 or more) onto the functions of the unstripped executable.
+"""PC samples of PROGDIR:profile.bin (amigaaga backend, --debuglevel=4 or up)
+-> functions of the unstripped exe.  profile.bin: 'PROF', run time address
+of main, then big endian PCs.  Hits in ROM/libraries count as [outside],
+--rom and --lvo put names on them.
 
-Usage: python3 -I profile.py profile.bin scummvm [--nm m68k-amigaos-nm] [--top 40]
+usage: python3 -I profile.py profile.bin scummvm [--nm m68k-amigaos-nm] [--top 40]
 """
 import argparse
 import bisect
@@ -51,7 +53,7 @@ EXEC_LVO = {30: "Supervisor", 72: "InitCode", 78: "InitStruct", 84: "MakeLibrary
 
 
 def rom_modules(rom, base):
-    """Resident modules (RomTag 0x4AFC) of a Kickstart image: (start, end, name)."""
+    """RomTags (0x4AFC, matchtag pointing back) of a Kickstart image -> (start, endskip, name)."""
     mods = []
     for off in range(0, len(rom) - 26, 2):
         if rom[off:off + 2] != b"\x4a\xfc":

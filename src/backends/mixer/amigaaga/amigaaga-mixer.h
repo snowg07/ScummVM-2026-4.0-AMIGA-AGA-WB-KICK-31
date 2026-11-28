@@ -25,18 +25,14 @@
 
 #include "backends/mixer/mixer.h"
 
-/**
- * Paula output through audio.device, without AHI.
+/*
+ * Paula via audio.device, no AHI. Mono mix, the same 8 bit buffer plays on
+ * one left and one right channel. Two chip RAM buffers queued per channel.
  *
- * ScummVM's mixer runs in mono; the same 8-bit buffer is played on one left
- * and one right channel (centred sound). Two buffers in chip RAM are queued
- * on each channel.
- *
- * Normally a separate DOS process ("ScummVM audio", priority +5) owns
- * audio.device and refills each buffer as soon as it finishes playing, so
- * the sound keeps going while the game spends a long time drawing. If that
- * process cannot be started (or amiga_audio_task=false), update(), called
- * from the OSystem polling points, refills the buffers instead.
+ * Normally a DOS process ("ScummVM audio", pri 5) owns audio.device and
+ * refills a buffer as soon as it's done, so sound keeps going while the game
+ * is busy drawing for ages. If it can't start (or amiga_audio_task=false),
+ * update() from the OSystem poll points refills instead.
  */
 class AmigaAGAMixerManager : public MixerManager {
 public:
@@ -49,10 +45,10 @@ public:
 	void suspendAudio() override;
 	int resumeAudio() override;
 
-	/** Signal(s) set when a buffer finishes playing (polled mode only, to wake up waits). */
+	// buffer done signal, wakes up waits. 0 when the audio process does the work
 	uint32 getSignalMask() const { return _useTask ? 0 : _signalMask; }
 
-	/** Body of the audio process (internal). */
+	// audio process main, internal
 	void runAudioProcess();
 
 private:
@@ -77,7 +73,7 @@ private:
 	int _nextBuffer = 0;
 	uint32 _signalMask = 0;
 
-	// Audio process
+	// audio process
 	bool _useTask = false;
 	void *_mainTask = nullptr;			// struct Task *
 	void *_processTask = nullptr;		// struct Task * of the audio process
@@ -85,10 +81,10 @@ private:
 	int _ctrlSignal = -1;				// audio process signal: command pending
 	volatile int _command = 0;
 	volatile bool _processReady = false;
-	// Counters written by the audio process, traced by update() in the main task
+	// written by the audio process, update() traces them from the main task
 	volatile uint32 _underruns = 0;
 	volatile uint32 _refills = 0;
-	volatile uint32 _audible = 0;	// buffers that were not silent (for the trace)
+	volatile uint32 _audible = 0;	// non-silent buffers, trace only
 	uint32 _tracedUnderruns = 0;
 	uint32 _tracedRefills = 0;
 

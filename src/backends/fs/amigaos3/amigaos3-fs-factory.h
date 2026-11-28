@@ -25,10 +25,7 @@
 
 #include "backends/fs/fs-factory.h"
 
-/**
- * Creates AmigaOS3FilesystemNode objects. The "current directory" is the
- * program directory (PROGDIR:), resolved to an absolute path.
- */
+// "current directory" = PROGDIR:, as an absolute path
 class AmigaOS3FilesystemFactory final : public FilesystemFactory {
 public:
 	AbstractFSNode *makeRootFileNode() const override;

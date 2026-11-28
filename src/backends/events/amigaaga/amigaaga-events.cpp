@@ -43,7 +43,7 @@ struct Library *KeymapBase = nullptr;
 
 namespace {
 
-/** Amiga raw key code (US positional layout) -> ScummVM key code. */
+// raw key (US positions) -> KeyCode
 Common::KeyCode rawKeyToKeyCode(uint16 raw) {
 	static const Common::KeyCode kLetters1[] = {	// 0x10..0x19
 		Common::KEYCODE_q, Common::KEYCODE_w, Common::KEYCODE_e, Common::KEYCODE_r, Common::KEYCODE_t,
@@ -201,7 +201,7 @@ void AmigaAGAEventSource::processMessages() {
 		const UWORD qualifier = msg->Qualifier;
 		const WORD mouseX = msg->MouseX;
 		const WORD mouseY = msg->MouseY;
-		// For raw keys IAddress points to the previous key codes (dead keys)
+		// RAWKEY: IAddress -> previous codes, MapRawKey() needs them for dead keys
 		APTR iaddress = (msgClass == IDCMP_RAWKEY && msg->IAddress) ? *(APTR *)msg->IAddress : nullptr;
 
 		ReplyMsg((struct Message *)msg);
@@ -272,7 +272,7 @@ void AmigaAGAEventSource::queueKey(uint16 code, uint16 qualifier, void *iaddress
 	event.kbd.flags = qualifierToModifiers(qualifier);
 	event.kbd.ascii = 0;
 
-	// Characters follow the user's keymap (e.g. Italian layout)
+	// ascii comes from the user's keymap
 	if (KeymapBase) {
 		struct InputEvent ie;
 		memset(&ie, 0, sizeof(ie));
@@ -287,7 +287,7 @@ void AmigaAGAEventSource::queueKey(uint16 code, uint16 qualifier, void *iaddress
 			const byte c = (byte)buffer[0];
 			if (c >= 32 && c != 127)
 				event.kbd.ascii = c;
-			// Letters: use the keymap so that e.g. AZERTY/QWERTZ work
+			// letters too, for AZERTY/QWERTZ
 			if (c >= 'a' && c <= 'z')
 				event.kbd.keycode = (Common::KeyCode)(Common::KEYCODE_a + c - 'a');
 			else if (c >= 'A' && c <= 'Z')

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes a small SMUSH NUT font (5x7 capitals, digits, punctuation; codec 21,
-ink = 1, shadow = 2), to test SMUSH subtitles with game data that has no
-usable fonts (Dig demo).  Usage: make_nut_font.py <out.nut>
+"""Tiny SMUSH NUT font, 5x7 caps, digits and some punctuation, codec 21,
+ink 1 / shadow 2.  For testing subtitles with data that has no usable font
+(Dig demo).  make_nut_font.py <out.nut>
 """
 import struct, sys
 

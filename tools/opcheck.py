@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Checks that an AmigaOS m68k executable only uses instructions available on
-a stock 68020/68EC020 without FPU/MMU: no FPU (F-line coprocessor 1), no MMU
-(pmove, pflush, ptest...), no 68040/060 only instructions (move16, cinv,
-cpush) and no privileged movec.
+"""Will this AmigaOS m68k exe run on a bare 68020/68EC020?  Flags FPU (F-line),
+MMU (pmove, pflush, ptest...), 040/060 only (move16, cinv, cpush) and movec.
 
-Only the code of function symbols is examined (from the unstripped
-executable): tables and vtables stored in the code hunk would otherwise
-disassemble into random "instructions".
+Wants the unstripped exe.  Only function symbols get looked at, the tables
+and vtables in the code hunk would disassemble to junk otherwise.
 
-Usage: python3 -I opcheck.py scummvm [--objdump m68k-amigaos-objdump] [--nm m68k-amigaos-nm]
-Exit code 0 when clean (allowed exceptions are listed with their reason).
+usage: python3 -I opcheck.py scummvm [--objdump m68k-amigaos-objdump] [--nm m68k-amigaos-nm]
+(also --objcopy; c++filt has to be in PATH)
+exit 0 when clean, allowed exceptions are printed with the reason
 """
 import argparse
 import re
@@ -18,8 +16,7 @@ import sys
 
 FORBIDDEN = re.compile(r"^(f[a-z]+|move16|cinv[a-z]*|cpush[a-z]*|pflush[a-z]*|pmove[a-z]*|ptest[a-z]*|pload[a-z]*|movec|plpa[a-z]*)$")
 
-# Instructions that are present but provably never executed on a CPU
-# without FPU: libnix only touches the FPU after testing AttnFlags.
+# there, but never run without an FPU (libnix checks AttnFlags first)
 ALLOWED = {
     "__initlibraries": "libnix startup: fmove to fpcr/fpsr only if SysBase->AttnFlags has AFF_68881 (btst #4)",
 }
@@ -33,8 +30,8 @@ def main():
     ap.add_argument("--objcopy", default="m68k-amigaos-objcopy")
     args = ap.parse_args()
 
-    # Raw bytes of the code (addresses as in the disassembly: hunk at 0), to
-    # recognise tables of absolute code addresses (computed goto tables)
+    # raw .text, hunk at 0 like the disassembly, to spot tables of code
+    # addresses (computed goto tables)
     import os
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +40,7 @@ def main():
         with open(raw, "rb") as f:
             codebytes = f.read()
 
-    # Function symbols with their extent (next symbol address)
+    # symbols by address, a function runs up to the next one
     nm = subprocess.run([args.nm, "--defined-only", "--numeric-sort", args.exe],
                         capture_output=True, text=True, check=True).stdout
     syms = []
@@ -54,9 +51,9 @@ def main():
     dis = subprocess.run([args.objdump, "-d", "-m", "m68k:68020", "--no-show-raw-insn", args.exe],
                          capture_output=True, text=True, check=True).stdout
 
-    # In hunk executables read-only data (vtables, tables) lives in the code
-    # hunk with "T" symbols too. Functions are: C++ symbols demangling to a
-    # signature, or C symbols that are the target of a jsr/bsr.
+    # rodata (vtables, tables) sits in the code hunk with T symbols too.
+    # Taken as functions: C++ names that demangle to a signature, C names
+    # that some jsr/bsr/jmp goes to.
     call_targets = set(int(m.group(1), 16) for m in
                        re.finditer(r"\b(?:jsr|bsr[a-z.]*|jmp)\s+([0-9a-f]+) <", dis))
     names = [n for _, t, n in syms if t in "Tt"]
@@ -81,9 +78,9 @@ def main():
         if m:
             code[int(m.group(1), 16)] = (m.group(2).split(".")[0], line.strip())
 
-    # objdump also lists undecodable words as ".short"/".byte": keep them to
-    # recognise data islands (switch jump tables, constant tables) that gcc
-    # places inside functions and that a linear sweep decodes as garbage
+    # keep objdump's .short/.byte/.long lines too, they mark data islands
+    # (switch and constant tables gcc puts inside functions) that a linear
+    # sweep decodes as garbage
     data = re.compile(r"^\s+([0-9a-f]+):\s+(\.short|\.byte|\.long)")
     for line in dis.splitlines():
         m = data.match(line)
@@ -100,18 +97,16 @@ def main():
         return int.from_bytes(codebytes[q:q + 4], "big") if 0 <= q and q + 4 <= len(codebytes) else -1
 
     def in_address_table(addr):
-        # the word completes a pointer into the code, and within 96 bytes
-        # there are at least two more pointers to function starts or two more
-        # copies of the same pointer: a table of structs with a function
-        # pointer (e.g. Graphics::getFastBlitFunc(), whose static blitters
-        # have no symbol)
+        # long at addr-2 points into the code and is a function start with
+        # 2+ more function starts within 96 bytes, or shows up 2+ more times
+        # there.  Struct tables with function pointers, e.g.
+        # Graphics::getFastBlitFunc() (static blitters, no symbols)
         v = long_at(addr - 2)
         if v % 2 == 0 and 0x100 <= v < len(codebytes):
             near = [long_at(q) for q in range(addr - 96, addr + 96, 2) if q != addr - 2]
             if (v in func_starts and sum(1 for w in near if w in func_starts) >= 2) or near.count(v) >= 2:
                 return True
-        # the word belongs to a run of at least 4 longs that are all even
-        # addresses inside the code hunk (a table of code pointers)
+        # or part of a run of 4+ longs that are all even code addresses
         for p in (addr - 2, addr):
             run = 0
             for q in range(p - 12, p + 13, 4):
@@ -125,10 +120,9 @@ def main():
         return False
 
     def in_data_island(i, start):
-        # a forbidden decode is data if it is inside a table of code
-        # addresses, or if, going back from it, we meet a data word or an
-        # unconditional control transfer before 8 plausible instructions
-        # (i.e. the bytes cannot be reached sequentially)
+        # data if it's in a code address table, or if one of the 8 lines
+        # before it (same function) is data, another forbidden opcode or
+        # rts/jmp/bra and friends, i.e. not reachable by falling through
         if in_address_table(addrs[i]):
             return True
         for k in range(1, 9):

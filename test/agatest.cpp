@@ -1,7 +1,7 @@
-// Standalone AGA screen test: opens a 320xH 8-plane screen like the ScummVM
-// backend, draws with the OS (RectFill) on the left half and with the c2p on
-// the right half, loads a palette with LoadRGB32 and waits.
-// Usage: agatest <mode: pal|ntsc|default> <exclusive 0|1> <seconds>
+// AGA screen test without ScummVM: 320xH screen opened like the backend
+// does, RectFill on the left half, c2p on the right (8 planes only),
+// LoadRGB32 palette, then wait.  Logs to PROGDIR:agatest.log.
+// agatest [pal|ntsc|default] [exclusive 0|1] [seconds] [depth]   (default pal 1 10 8)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -24,22 +24,18 @@
 
 #include "backends/fs/abstract-fs.h"
 
-/**
- * Filesystem node for classic AmigaOS 3.x (dos.library v37+).
+/*
+ * AmigaOS 3.x node, dos.library v37+. Keeps just the native path and locks
+ * on demand (MorphOS/OS4 hold a lock per node). Faster listings on FFS, no
+ * leaked locks.
  *
- * Unlike the MorphOS/OS4 implementations no DOS lock is kept per node:
- * the node only stores its native path and locks it on demand. This keeps
- * directory listings fast on FFS and avoids leaking locks.
+ *   ""             virtual root, volume list
+ *   "DH0:"         volume root
+ *   "DH0:Games/"   dir, always ends in '/' or ':'
+ *   "DH0:Games/x"  file
  *
- * Path conventions (native AmigaOS):
- *  - ""            : virtual root, lists the mounted volumes
- *  - "DH0:"        : volume root
- *  - "DH0:Games/"  : directory (always ends with '/' or ':')
- *  - "DH0:Games/x" : file
- *
- * No AmigaOS header is included here on purpose: the NDK inline headers
- * define function-like macros (Read, Write, Lock, Wait...) that clash with
- * ScummVM identifiers.
+ * No Amiga headers in here, the NDK inline macros (Read, Write, Lock,
+ * Wait...) clash with ScummVM names.
  */
 class AmigaOS3FilesystemNode final : public AbstractFSNode {
 protected:
@@ -52,13 +48,13 @@ protected:
 	static AbstractFSList listVolumes();
 
 public:
-	/** Creates the virtual root node (volume list). */
+	// virtual root (volume list)
 	AmigaOS3FilesystemNode();
 
-	/** Creates a node for the given native path, examining it on disk. */
+	// Lock() + Examine() on the path
 	explicit AmigaOS3FilesystemNode(const Common::String &path);
 
-	/** Creates a node whose type is already known (no disk access). */
+	// type already known, no disk access
 	AmigaOS3FilesystemNode(const Common::String &path, const Common::String &displayName, bool isDirectory);
 
 	bool exists() const override;
@@ -77,7 +73,7 @@ public:
 	Common::SeekableWriteStream *createWriteStream(bool atomic) override;
 	bool createDirectory() override;
 
-	/** Returns the absolute path of the program directory (PROGDIR:), or "" on failure. */
+	// PROGDIR: as an absolute path, "" on failure
 	static Common::String getProgramDirectory();
 };
 

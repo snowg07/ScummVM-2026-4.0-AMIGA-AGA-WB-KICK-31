@@ -28,11 +28,8 @@
 
 class AmigaAGAGraphicsManager;
 
-/**
- * Translates Intuition IDCMP messages (raw keys, mouse buttons, relative
- * mouse movement) of the backdrop window into ScummVM events. CTRL-C sent
- * to the process (e.g. from the Shell) quits ScummVM.
- */
+// IDCMP of the backdrop window (rawkeys, buttons, delta mouse) -> ScummVM
+// events. Ctrl-C to the process (from the Shell, say) quits.
 class AmigaAGAEventSource : public Common::EventSource {
 public:
 	AmigaAGAEventSource();

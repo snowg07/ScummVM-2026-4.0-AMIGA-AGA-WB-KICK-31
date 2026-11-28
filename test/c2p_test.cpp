@@ -1,4 +1,4 @@
-// Host unit test: AmigaAGA::c2pRect vs. naive per-pixel chunky-to-planar.
+// host test: AmigaAGA::c2pRect vs a dumb per-pixel c2p, built by run_c2p_test.sh
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,13 +14,12 @@ int main() {
 	static byte planesA[8][BPR * H], planesB[8][BPR * H];
 	srand(1234);
 	for (int i = 0; i < W * H; i++) chunky[i] = rand() & 0xff;
-	// The C code reads/writes 32-bit words in big-endian order (m68k). On the
-	// little-endian host, emulate it by byte-swapping the chunky input per
-	// long and the planar output per long.
+	// c2pRect works on big endian longs, so byte swap the chunky input and
+	// the planes per long on the PC
 	static byte chunkyBE[W * H];
 	for (int i = 0; i < W * H; i += 4) { uint32 v; memcpy(&v, chunky + i, 4); v = bswap(v); memcpy(chunkyBE + i, &v, 4); }
 	byte *pa[8]; for (int p = 0; p < 8; p++) { pa[p] = planesA[p]; memset(planesA[p], 0, sizeof(planesA[p])); }
-	// full screen plus a sub-rectangle
+	// full screen first
 	AmigaAGA::c2pRect(chunkyBE, W, pa, BPR, 0, 0, W, H);
 	for (int p = 0; p < 8; p++) for (int i = 0; i < BPR * H; i += 4) { uint32 v; memcpy(&v, planesA[p] + i, 4); v = bswap(v); memcpy(planesA[p] + i, &v, 4); }
 	memset(planesB, 0, sizeof(planesB));
@@ -30,7 +29,7 @@ int main() {
 	}
 	int bad = 0;
 	for (int p = 0; p < 8; p++) if (memcmp(planesA[p], planesB[p], BPR * H)) { printf("plane %d differs\n", p); bad++; }
-	// sub-rectangle: only that area must be written
+	// sub-rect: nothing outside it may change
 	for (int p = 0; p < 8; p++) { pa[p] = planesA[p]; memset(planesA[p], 0xAA, sizeof(planesA[p])); }
 	AmigaAGA::c2pRect(chunkyBE, W, pa, BPR, 64, 10, 96, 20);
 	for (int p = 0; p < 8; p++) for (int y = 0; y < H; y++) for (int bx = 0; bx < BPR; bx += 4) {

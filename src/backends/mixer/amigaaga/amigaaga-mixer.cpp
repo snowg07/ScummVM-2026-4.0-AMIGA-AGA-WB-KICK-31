@@ -29,7 +29,7 @@
 #include "common/debug.h"
 #include "common/textconsole.h"
 
-// AmigaOS headers last: the NDK inline headers define function-like macros
+// NDK includes last, the inline macros clash with ScummVM names
 #include <exec/memory.h>
 #include <exec/io.h>
 #include <exec/tasks.h>
@@ -47,8 +47,8 @@ extern struct GfxBase *GfxBase;
 namespace {
 
 const int kDefaultOutputRate = 11025;
-// Polled mode: ~370 ms per buffer at 11025 Hz, to survive slow frames.
-// Audio process: ~186 ms per buffer, half the latency.
+// polled: ~370 ms per buffer at 11025 Hz, rides out slow frames
+// audio process: ~186 ms, half the latency
 const int kPolledSamples = 4096;
 const int kTaskSamples = 2048;
 
@@ -67,12 +67,12 @@ AmigaAGAMixerManager *s_audioOwner = nullptr;
 const ULONG kPalClock = 3546895;
 const ULONG kNtscClock = 3579545;
 
-// One left (0 or 3) + one right (1 or 2) channel
+// allocation masks, one left (0/3) + one right (1/2)
 UBYTE s_allocationMap[] = { 0x03, 0x05, 0x0A, 0x0C };
 
 inline struct IOAudio *ioa(void *p) { return (struct IOAudio *)p; }
 
-// Entry point of the audio process (no arguments: the manager is global)
+// NP_Entry gets no arguments, hence the global
 void audioProcessEntry() {
 	if (s_audioOwner)
 		s_audioOwner->runAudioProcess();
@@ -101,7 +101,7 @@ AmigaAGAMixerManager::AmigaAGAMixerManager() : MixerManager() {
 
 AmigaAGAMixerManager::~AmigaAGAMixerManager() {
 	if (_useTask) {
-		// The process closes the device itself, then exits
+		// the process closes the device itself and exits
 		if (_processTask)
 			sendCommand(kCmdQuit);
 		_processTask = nullptr;
@@ -112,7 +112,7 @@ AmigaAGAMixerManager::~AmigaAGAMixerManager() {
 	} else {
 		closeAudio();
 	}
-	// MixerManager's destructor deletes the mixer: the process is gone by now
+	// ~MixerManager deletes the mixer, the process is gone by then
 	delete[] _mixBuffer;
 	_mixBuffer = nullptr;
 }
@@ -125,14 +125,13 @@ void AmigaAGAMixerManager::init() {
 	if (period > 65535)
 		period = 65535;
 	_period = (uint16)period;
-	// Keep the nominal rate for the mixer: Paula plays at clock / period
-	// (11049 Hz for 11025 on PAL, +0.2%, inaudible), but with matching rates
-	// ScummVM's mixer copies 11025 Hz sounds instead of resampling them,
-	// which took ~14% of the CPU on a 68020.
+	// mixer keeps the nominal rate. Paula really plays clock / period (11049
+	// for 11025 on PAL, +0.2%, can't hear it), but with equal rates the mixer
+	// copies 11025 Hz sounds instead of resampling, which cost ~14% CPU.
 
 	_mixBuffer = new int32[_samples];
 
-	// Mono, 32-bit unclamped output: clamped to 8 bit in mixInto()
+	// mono, 32 bit unclamped, mixInto() clamps to 8 bit
 	_mixer = new Audio::MixerImpl(_outputRate, false, _samples, 4, false);
 
 	if (_useTask && !startAudioProcess()) {
@@ -181,10 +180,10 @@ bool AmigaAGAMixerManager::startAudioProcess() {
 		return false;
 	}
 
-	// The process opens audio.device, then reports (successfully or not)
+	// process opens audio.device and signals back either way
 	Wait(1UL << _ackSignal);
 	if (!_processReady) {
-		// It has already exited
+		// failed, already gone
 		FreeSignal(_ackSignal);
 		_ackSignal = -1;
 		s_audioOwner = nullptr;
@@ -210,8 +209,8 @@ void AmigaAGAMixerManager::runAudioProcess() {
 		if (_ctrlSignal >= 0)
 			FreeSignal(_ctrlSignal);
 		_ctrlSignal = -1;
-		// Forbid() keeps the main task from going on (and unloading this
-		// code) before the process has really ended; RemTask() breaks it.
+		// Forbid() so the main task can't go on and unload this code before
+		// the process is really gone, RemTask() on exit breaks it
 		Forbid();
 		_processReady = false;
 		Signal(mainTask, ack);
@@ -342,8 +341,8 @@ void AmigaAGAMixerManager::closeAudio() {
 void AmigaAGAMixerManager::mixInto(int8 *dst) {
 	const int processed = _mixer->mixCallback((byte *)_mixBuffer, _samples * 4);
 
-	// Chip RAM is slow while the 8 bitplane AGA display fetches: write it
-	// one long (4 samples) at a time. Clipping is rare: one test per sample.
+	// chip RAM is slow with 8 planes of AGA DMA going, so write longs (4
+	// samples). Clipping is rare, one compare per sample.
 	const int32 *src = _mixBuffer;
 	uint32 *dst32 = (uint32 *)dst;	// AllocVec(): long aligned
 	int i = 0;
@@ -373,7 +372,6 @@ void AmigaAGAMixerManager::mixInto(int8 *dst) {
 }
 
 void AmigaAGAMixerManager::queueBuffer(int index) {
-	// Both channels play the same (mono) buffer
 	BeginIO((struct IORequest *)_writeRequests[0][index]);
 	BeginIO((struct IORequest *)_writeRequests[1][index]);
 }
@@ -384,7 +382,7 @@ void AmigaAGAMixerManager::startPlayback() {
 
 	struct IOAudio *ctrl = ioa(_allocRequest);
 
-	// Stop both channels so that the two queued writes start in sync
+	// CMD_STOP first so both channels start in sync on CMD_START
 	ctrl->ioa_Request.io_Command = CMD_STOP;
 	ctrl->ioa_Request.io_Unit = (struct Unit *)(_channelMask[0] | _channelMask[1]);
 	ctrl->ioa_Request.io_Flags = IOF_QUICK;
@@ -421,7 +419,7 @@ void AmigaAGAMixerManager::stopPlayback() {
 
 void AmigaAGAMixerManager::update() {
 	if (_useTask) {
-		// The process feeds Paula: only report what it counted
+		// the process feeds Paula, just trace its counters
 		if (_underruns != _tracedUnderruns) {
 			_tracedUnderruns = _underruns;
 			amigaAGATrace("audio: underrun #%u, restarted", (unsigned)_tracedUnderruns);
@@ -439,7 +437,7 @@ void AmigaAGAMixerManager::refill() {
 	if (!_playing || _audioSuspended)
 		return;
 
-	// Refill every buffer that finished on both channels, oldest first
+	// every buffer done on both channels, oldest first
 	for (int n = 0; n < 2; ++n) {
 		const int b = _nextBuffer;
 		struct IORequest *left = (struct IORequest *)_writeRequests[0][b];
@@ -452,7 +450,7 @@ void AmigaAGAMixerManager::refill() {
 		const int other = b ^ 1;
 		const bool starved = CheckIO((struct IORequest *)_writeRequests[0][other]) != nullptr;
 		if (starved) {
-			// Both buffers ran out: restart cleanly (and in sync)
+			// both ran dry, restart in sync
 			WaitIO((struct IORequest *)_writeRequests[0][other]);
 			WaitIO((struct IORequest *)_writeRequests[1][other]);
 			_playing = false;

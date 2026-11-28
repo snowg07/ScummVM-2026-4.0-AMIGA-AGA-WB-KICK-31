@@ -28,7 +28,7 @@
 #include "common/stream.h"
 #include "backends/platform/amigaaga/osystem_amigaaga.h"
 
-// AmigaOS headers last: the NDK inline headers define function-like macros
+// NDK last, see amigaos3-fs.h
 #include <exec/memory.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
@@ -41,16 +41,13 @@ const int kPathBufferSize = 512;
 const int kReadBufferSize = 32 * 1024;
 const int kFirstFillSize = 4 * 1024;
 
-/**
- * Read stream straight on dos.library, for the games' data files.
- *
- * libnix's stdio throws its buffer away at every fseek() and refills all of
- * it (32 KB) at the next read: scanning an archive (Drascula's 32 MB ARJ
- * PACKET.001: 1145 headers, a seek past each file) read the whole file,
- * minutes on an A1200. Here a seek only moves the position; the first
- * refill after it reads 4 KB, and the refills double up to 32 KB while the
- * reads stay sequential. Reads as large as the buffer go straight to the
- * caller's memory.
+/*
+ * Game data read stream on plain dos.library. libnix stdio drops its buffer
+ * on every fseek() and refills all 32 KB on the next read, so scanning
+ * Drascula's 32 MB ARJ PACKET.001 (1145 headers, a seek past each file)
+ * read the whole thing, minutes on an A1200.
+ * Here seek() only moves _pos. First refill after a seek is 4 KB, doubling
+ * up to 32 KB while reads stay sequential. Reads >= 32 KB skip the buffer.
  */
 class AmigaOS3ReadStream : public Common::SeekableReadStream {
 public:
@@ -101,7 +98,6 @@ public:
 				_eos = true;
 				break;
 			}
-			// From the buffer
 			if (_pos >= _bufStart && _pos < _bufStart + _bufLen) {
 				const uint32 n = MIN<uint32>(dataSize - done, (uint32)(_bufStart + _bufLen - _pos));
 				memcpy(dst + done, _buffer + (_pos - _bufStart), n);
@@ -111,7 +107,7 @@ public:
 			}
 			const uint32 left = dataSize - done;
 			if (left >= (uint32)kReadBufferSize || !_buffer) {
-				// Large read: no copy through the buffer
+				// big read (or no buffer), straight into the caller's memory
 				const LONG n = readAt(dst + done, MIN<int64>(left, _size - _pos));
 				if (n <= 0)
 					break;
@@ -119,7 +115,7 @@ public:
 				_pos += n;
 				continue;
 			}
-			// Refill: small after a seek, growing while sequential
+			// small after a seek, grows while sequential
 			_fill = (_pos == _bufStart + _bufLen) ? MIN(_fill * 2, kReadBufferSize) : kFirstFillSize;
 			const LONG n = readAt(_buffer, MIN<int64>(_fill, _size - _pos));
 			if (n <= 0) {
@@ -137,7 +133,7 @@ private:
 		_buffer = (byte *)malloc(kReadBufferSize);
 	}
 
-	/** Read at _pos (the file position follows the reads: Seek() only when it differs). */
+	// Seek() only if the DOS file position isn't at _pos already
 	LONG readAt(byte *dst, int64 n) {
 		if (_filePos != _pos) {
 			if (Seek(_fh, (LONG)_pos, OFFSET_BEGINNING) < 0) {
@@ -173,13 +169,13 @@ bool isSeparator(char c) {
 	return c == '/' || c == ':';
 }
 
-/**
- * Path usable with Lock()/CreateDir(): no trailing '/', volume roots keep their ':'.
- * Keep the result in a named variable: the <proto/dos.h> macros copy their
- * arguments into locals of a statement expression, so the c_str() of a
- * temporary String would point to freed memory by the time dos.library is
- * called (paths over 23 characters live on the heap: Lock() then saw an
- * empty name and returned the current directory).
+/*
+ * For Lock()/CreateDir(): no trailing '/', volume roots keep the ':'.
+ * Always put the result in a named variable. The <proto/dos.h> macros copy
+ * their args into locals of a statement expression, so c_str() of a
+ * temporary is freed before dos.library gets it. Paths over 23 chars (heap
+ * strings) broke like that, Lock() saw an empty name and locked the
+ * current dir.
  */
 Common::String lockablePath(const Common::String &path) {
 	Common::String p(path);
@@ -188,7 +184,7 @@ Common::String lockablePath(const Common::String &path) {
 	return p;
 }
 
-/** Last component of a path ("DH0:Games/DOTT/" -> "DOTT", "DH0:" -> "DH0:"). */
+// "DH0:Games/DOTT/" -> "DOTT", "DH0:" stays "DH0:"
 Common::String lastComponent(const Common::String &path) {
 	Common::String p = lockablePath(path);
 	if (p.empty())
@@ -202,7 +198,7 @@ Common::String lastComponent(const Common::String &path) {
 	return Common::String(p.c_str() + i + 1);
 }
 
-/** Absolute path of a lock (directories get a trailing separator). */
+// dirs get a trailing separator
 Common::String pathFromLock(BPTR lock, bool isDirectory) {
 	char buffer[kPathBufferSize];
 	if (!NameFromLock(lock, (STRPTR)buffer, sizeof(buffer)))
@@ -339,7 +335,7 @@ AbstractFSNode *AmigaOS3FilesystemNode::getParent() const {
 	const Common::String p = lockablePath(_path);
 
 	if (p.contains(':')) {
-		// Absolute path: pure string manipulation, no disk access
+		// absolute, plain string work, no disk access
 		if (p.lastChar() == ':')
 			return new AmigaOS3FilesystemNode();	// volume root -> volume list
 
@@ -353,7 +349,7 @@ AbstractFSNode *AmigaOS3FilesystemNode::getParent() const {
 		return new AmigaOS3FilesystemNode(parentPath, lastComponent(parentPath), true);
 	}
 
-	// Relative path: let dos.library resolve it
+	// relative, let dos.library sort it out
 	AmigaOS3FilesystemNode *node = nullptr;
 	BPTR lock = Lock((CONST_STRPTR)p.c_str(), SHARED_LOCK);
 	if (lock) {
@@ -374,8 +370,8 @@ AbstractFSList AmigaOS3FilesystemNode::listVolumes() {
 	AbstractFSList myList;
 	Common::Array<Common::String> names;
 
-	// Copy the names while the DOS list is locked, Lock() them afterwards:
-	// calling Lock() with the DOS list locked can deadlock on AmigaOS 3.
+	// only copy names while the DOS list is locked, Lock() them after.
+	// Lock() inside LockDosList() can deadlock on OS3.
 	const ULONG flags = LDF_VOLUMES | LDF_READ;
 	struct DosList *dosList = LockDosList(flags);
 	if (!dosList)
@@ -442,7 +438,7 @@ Common::String AmigaOS3FilesystemNode::getProgramDirectory() {
 			return path;
 	}
 
-	// Fall back to the current directory
+	// no PROGDIR:, use the current dir
 	BPTR current = Lock((CONST_STRPTR)"", SHARED_LOCK);
 	if (current) {
 		Common::String path = pathFromLock(current, true);

@@ -1,5 +1,5 @@
-// Calls the soft-float primitives and a few libm functions (all routed to
-// the mathieee libraries by libnix) and logs each step.
+// soft-float ops and a few libm calls (libnix sends them all to the
+// mathieee libraries), every step logged to PROGDIR:mathtest.log
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>

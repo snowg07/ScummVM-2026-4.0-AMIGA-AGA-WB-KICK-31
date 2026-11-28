@@ -1,4 +1,5 @@
-// Calls each single precision primitive separately and logs before/after.
+// single precision primitives one at a time with mathFixInstall() active,
+// log flushed before and after each so a crash shows which one
 #include <stdio.h>
 #include <exec/execbase.h>
 #include <proto/exec.h>

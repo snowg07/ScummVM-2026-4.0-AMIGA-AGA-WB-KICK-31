@@ -20,32 +20,30 @@
  */
 
 /*
- * 68020 version of the delta block decoders of codec37.cpp, used by the Full
- * Throttle and The Dig movies: SmushDeltaBlocksDecoder::proc3WithoutFDFE(),
- * proc3WithFDFE(), proc4WithoutFDFE() and proc4WithFDFE() (not the Rebel
- * Assault 2 variant). Same output byte for byte.
+ * 68020 versions of SmushDeltaBlocksDecoder::proc3WithoutFDFE(),
+ * proc3WithFDFE(), proc4WithoutFDFE() and proc4WithFDFE() from codec37.cpp
+ * (FT and The Dig movies, not the RA2 variant). Byte exact with the C code.
  *
- * Per 4x4 block one code byte:
+ * One code byte per 4x4 block:
  *   0xFF            16 literal pixels (4 longs, rows 0..3)
  *   0xFE (FDFE)     proc3: four 2x2 blocks, one literal byte each
  *                   proc4: four rows, one literal byte each
- *   0xFD (FDFE)     one literal byte for the whole 4x4 block
- *   0x00 (proc4)    run: the next n+1 blocks (n = next byte) are copied from
- *                   the same place of the previous frame, across rows
- *   anything else   copy the 4x4 block at dst + offsetTable[code] + nextOffs
+ *   0xFD (FDFE)     one literal byte for the whole block
+ *   0x00 (proc4)    run, next n+1 blocks (n = next byte) copied from the
+ *                   same spot in the previous frame, wraps across rows
+ *   anything else   copy the 4x4 at dst + offsetTable[code] + nextOffs
  *
- * The motion table is first turned into a table of 255 longs
- * (offsetTable[i] + nextOffs) on the stack, so a copy block costs one
- * add.l plus four long moves. The 68020 accepts misaligned longs.
+ * offsetTable[i] + nextOffs is precomputed into 255 longs on the stack, so a
+ * copy block is one add.l + 4 move.l (misaligned longs are fine on 020+).
  *
  * extern "C" void smushCodec37Proc_020(byte *dst, const byte *src,
  *     int32 nextOffs, int32 bw, int32 bh, int32 pitch,
  *     const int16 *offsetTable, int32 mode);
  * mode: bit 0 = with FDFE, bit 1 = proc4 (else proc3)
  *
- * Registers in the loops:
+ * loop registers:
  *   a0 src, a1 dst, a2 long table, a3 bw, a4 copy source, a5 nextOffs
- *   d0 code (bits 8-15 stay 0: used as .w index), d1/d3 scratch,
+ *   d0 code (bits 8-15 stay 0, used as .w index), d1/d3 scratch,
  *   d2 rows left, d4 3*pitch, d5 2*pitch, d6 pitch, d7 blocks left in row
  */
 
@@ -54,7 +52,7 @@
 	.globl	_smushCodec37Proc_020
 
 #define C37_TABLE	(1024)
-/* args after the table, movem.l d2-d7/a2-a5 (40 bytes) and the return address */
+/* args: past the table, movem (40) and return address (4) */
 #define C37_DST	(C37_TABLE+44)
 #define C37_SRC	(C37_TABLE+48)
 #define C37_NEXT	(C37_TABLE+52)
@@ -80,7 +78,7 @@
 	move.l	(a0)+,(a1,d4.l)
 	.endm
 
-/* next source byte replicated into the 4 bytes of \dst (\tmp scratch) */
+/* next src byte x4 into \dst, trashes \tmp */
 	.macro	REPL4	dst, tmp
 	move.b	(a0)+,\dst
 	move.b	\dst,\tmp
@@ -91,15 +89,15 @@
 	move.w	\tmp,\dst
 	.endm
 
-/* next source byte replicated into the low word of \dst */
+/* next src byte x2 into the low word of \dst */
 	.macro	REPL2	dst
 	move.b	(a0)+,\dst
 	lsl.w	#8,\dst
 	move.b	-1(a0),\dst
 	.endm
 
-/* proc4 run of n+1 blocks copied from the previous frame; continues at
-   \next, returns when the rows are used up (like the C code) */
+/* proc4 run, n+1 blocks from the previous frame, then back to \next.
+   Ends at .done once the rows are used up, same as the C code */
 	.macro	RUN	next
 	moveq	#0,d1
 	move.b	(a0)+,d1			/* dbf count = n: n + 1 blocks */

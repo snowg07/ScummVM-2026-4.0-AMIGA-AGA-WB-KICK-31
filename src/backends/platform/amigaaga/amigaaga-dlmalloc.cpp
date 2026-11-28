@@ -27,10 +27,8 @@
 #include <proto/exec.h>
 #include <string.h>
 
-/*
- * Exec memory for dlmalloc: each block carries a small header linking it in
- * a list, so that everything is returned to the system at exit.
- */
+/* AllocMem() blocks for dlmalloc, each with a header to keep it in a list
+   that gets freed at exit */
 struct AmigaDlBlock {
 	struct AmigaDlBlock *next;
 	struct AmigaDlBlock *prev;
@@ -62,7 +60,7 @@ extern "C" int amigaMLockTry(struct AmigaMLock *lk) {
 	return AttemptSemaphore(&lk->sem) ? 1 : 0;
 }
 
-/* The chip RAM buffer list is shared with the audio process too */
+/* chip buffer list, the audio process uses it too */
 static struct AmigaMLock s_amigaSlowLock = { { { 0 } }, 0 };
 
 extern int gDebugLevel;
@@ -115,10 +113,9 @@ extern "C" int amigaDlMunmap(void *ptr, unsigned long size) {
 }
 
 /*
- * "Slow" memory for big buffers that are only touched at audio rate (iMuse
- * and SMUSH sound buffers): taken from chip RAM first, so that the scarce
- * fast RAM of an 8 MB A1200 stays free for what is accessed per pixel
- * (video codecs, virtual screens). Tracked like the dlmalloc segments.
+ * "Slow" memory, big buffers only touched at audio rate (iMuse, SMUSH sound).
+ * Chip RAM first, leaving the scarce fast RAM of an 8 MB A1200 for per-pixel
+ * stuff (video codecs, virtual screens). Tracked like the segments.
  */
 static struct AmigaDlBlock *s_amigaSlowBlocks = 0;
 
