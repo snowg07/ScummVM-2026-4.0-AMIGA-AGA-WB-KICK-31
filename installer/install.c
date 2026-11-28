@@ -1,24 +1,20 @@
 /* ScummVM-AGA - Install-ScummVM
  *
- * Floppy installer.  The ADFs carry one plain LHA archive cut into parts,
- * ScummVM-AGA.lha.1 on disk 1, .2 on disk 2 etc. (joined in order they
- * are a normal .lha).  The parts are read back to back as one stream, the
- * next one opened on volume "ScummVM-AGA-<n>:" so AmigaDOS asks for the
- * disk by itself.  Unpacked on the fly, lh5/lh0 only (all the converter
- * writes), CRC checked per file.
+ * Floppy installer.  The ADFs hold one LHA archive cut into parts,
+ * ScummVM-AGA.lha.1, .2, ... (joined in order = a normal .lha), read back
+ * to back as one stream.  Part n is opened on "ScummVM-AGA-<n>:", so
+ * AmigaDOS asks for the disk itself.  lh5/lh0 only, CRC checked per file.
  *
- * From WB: ASL drawer requester, output in a CON: window, and optionally
- * "Assign ScummVM: <drawer>" in S:User-Startup (the "Play" icons in the
- * converter's game archives need it).
- *
- * Add-on sets (addon=1: ScummVM-Sierra, ...) have no top drawer, they go
- * straight into the installed ScummVM-AGA drawer, found via ScummVM: or
- * picked by hand.
+ * WB start: ASL requester for the drawer, CON: window, and if wanted
+ * "Assign ScummVM: <drawer>" in S:User-Startup (the "Play" icons of the
+ * converter's game archives need it).  Add-on sets (addon=1, ScummVM-Sierra
+ * etc.) have no top drawer and go into the installed ScummVM-AGA drawer,
+ * found via ScummVM: or picked by hand.
  *
  * Shell: Install-ScummVM [DEST <drawer>] [FROM <drawer>] [ASSIGN|NOASSIGN] [YES]
- *   DEST   where to create "ScummVM-AGA", no requester
- *          (add-on set: the ScummVM-AGA drawer itself)
- *   FROM   drawer with Install-ScummVM.cfg and all the parts, instead of floppies
+ *   DEST   where to create "ScummVM-AGA", no requester (add-on: the
+ *          ScummVM-AGA drawer itself)
+ *   FROM   drawer with Install-ScummVM.cfg and all parts, instead of floppies
  *   YES    no questions, for scripts and tests
  *
  * This program is free software: you can redistribute it and/or modify
@@ -466,8 +462,7 @@ static void makeTable(int nchar, const UBYTE *bitlen, int tablebits, UWORD *tabl
 	}
 }
 
-/* nn lengths, 3 bits each, 7 = more 1 bits follow (unary).
- * After iSpecial of them a 2 bit count of zero lengths */
+/* 3 bit lengths, 7 = more 1 bits follow; after iSpecial of them a 2 bit zero run */
 static void readPtLen(int nn, int nbit, int iSpecial) {
 	int i, c, n;
 	unsigned mask;
@@ -508,8 +503,7 @@ static void readPtLen(int nn, int nbit, int iSpecial) {
 	}
 }
 
-/* the NC literal/length code lengths, coded with the pt table.
- * 0, 1, 2 are runs of zeros: 1, 3-18, 20-531 */
+/* NC code lengths via the pt table, 0/1/2 = runs of 1, 3-18, 20-531 zeros */
 static void readCLen(void) {
 	int i, c, n;
 	unsigned mask;
@@ -666,8 +660,7 @@ static ULONG rd32le(const UBYTE *p) {
 	return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24);
 }
 
-/* MS-DOS date/time -> DateStamp (days from 1.1.1978).
- * The (y & 3) leap year test is good until 2099 */
+/* MS-DOS time -> DateStamp (days from 1.1.1978), leap test good till 2099 */
 static void dosTimeToStamp(ULONG t, struct DateStamp *ds) {
 	static const UWORD mdays[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
 	LONG year = 1980 + (LONG)((t >> 25) & 0x7F), month = (LONG)((t >> 21) & 0x0F), day = (LONG)((t >> 16) & 0x1F);
@@ -759,9 +752,8 @@ static int extractEntry(void) {
 		fail("Damaged archive (bad header).", NULL);
 		return -1;
 	}
-	/* h[] starts at the checksum: method 1-5, packed 6, size 10, time 14,
-	 * attr 18, level 19, name length 20, name 21, then CRC, OS id and the
-	 * size of the first ext header.  Little endian */
+	/* h[] from the checksum on: method 1-5, packed 6, size 10, time 14, attr 18,
+	 * level 19, name length 20, name 21, then CRC, OS id, first ext size (LE) */
 	packed = rd32le(h + 6);
 	size = rd32le(h + 10);
 	time = rd32le(h + 14);
@@ -876,9 +868,8 @@ static int extractEntry(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* S:User-Startup.  Our Assign sits between ;BEGIN and ;END ScummVM-AGA,
- * an old block is dropped and the new one appended at the end.  The
- * previous file is kept as S:User-Startup.bak */
+/* S:User-Startup: Assign between ;BEGIN/;END ScummVM-AGA, old block dropped,
+ * new one appended.  Previous file kept as S:User-Startup.bak */
 
 static const char *kBegin = ";BEGIN ScummVM-AGA";
 static const char *kEnd = ";END ScummVM-AGA";
@@ -959,8 +950,7 @@ static BOOL chooseBase(char *base, LONG size, const char *title) {
 	BPTR lock;
 	BOOL ok = FALSE;
 
-	/* start in Work: if there is one.  pr_WindowPtr = -1, so no
-	 * "insert volume" requester when there isn't */
+	/* Work: if there is one, pr_WindowPtr = -1 so no "insert volume" if not */
 	me->pr_WindowPtr = (APTR)-1;
 	lock = Lock((STRPTR)"Work:", ACCESS_READ);
 	me->pr_WindowPtr = oldWin;
@@ -993,8 +983,7 @@ static BOOL chooseBase(char *base, LONG size, const char *title) {
 	return ok;
 }
 
-/* real volume:path via NameFromLock(), so assigns like SYS: don't end up
- * in User-Startup */
+/* real volume:path (NameFromLock), so User-Startup doesn't get SYS: and such */
 static void fullPath(char *path, LONG size) {
 	BPTR lock = Lock((STRPTR)path, ACCESS_READ);
 	if (lock) {
@@ -1196,9 +1185,8 @@ int main(int argc, char **argv) {
 	outNum((ULONG)files);
 	out(" files installed.\n");
 
-	/* Assign ScummVM:, not for add-ons, with YES only if ASSIGN is given.
-	 * AssignLock() for this boot (it owns the lock when it works),
-	 * User-Startup for the next ones */
+	/* not for add-ons, with YES only if ASSIGN too.  AssignLock() for now (it
+	 * keeps the lock if it works), User-Startup for the next boot */
 	if (args[ARG_NOASSIGN] || cfgAddon)
 		doAssign = FALSE;
 	else if (args[ARG_ASSIGN] || s_yes)
