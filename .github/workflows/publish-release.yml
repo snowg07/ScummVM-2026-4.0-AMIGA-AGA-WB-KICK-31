@@ -1,0 +1,62 @@
+name: Publish release
+
+# Publishes the files of a branch "release/<name>" as a GitHub release, then
+# deletes the branch. The branch is based on main and holds release-files/:
+#   release.conf      TAG=<tag>, TITLE=<title>, TARGET=<commit for a new tag>,
+#                     DELETE_BRANCHES=<other branches to delete, space separated>
+#   release-notes.md  optional: the description of a new release, or the new one
+#   any other file    attached to the release (a file with the same name is replaced)
+# A SHA256SUMS.txt, if present, is checked against the files before publishing.
+
+on:
+  push:
+    branches: ['release/**']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-files
+          conf() { sed -n "s/^$1=//p" release.conf | head -n 1; }
+          TAG=$(conf TAG); TITLE=$(conf TITLE); TARGET=$(conf TARGET); DELETE=$(conf DELETE_BRANCHES)
+          [ -n "$TAG" ] || { echo "release.conf: TAG missing"; exit 1; }
+          mapfile -t FILES < <(ls -1 | grep -v -x -e release.conf -e release-notes.md || true)
+          if [ -f SHA256SUMS.txt ]; then sha256sum -c --ignore-missing SHA256SUMS.txt; fi
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "Updating release $TAG"
+            if [ ${#FILES[@]} -gt 0 ]; then gh release upload "$TAG" "${FILES[@]}" --repo "$REPO" --clobber; fi
+            if [ -f release-notes.md ]; then gh release edit "$TAG" --repo "$REPO" --notes-file release-notes.md; fi
+            if [ -n "$TITLE" ]; then gh release edit "$TAG" --repo "$REPO" --title "$TITLE"; fi
+          else
+            echo "Creating release $TAG"
+            NOTES=(--notes "")
+            if [ -f release-notes.md ]; then NOTES=(--notes-file release-notes.md); fi
+            gh release create "$TAG" --repo "$REPO" --target "${TARGET:-main}" --title "${TITLE:-$TAG}" \
+              "${NOTES[@]}" --latest "${FILES[@]}"
+          fi
+          gh release view "$TAG" --repo "$REPO"
+
+      - name: Delete the temporary branches
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          DELETE=$(sed -n "s/^DELETE_BRANCHES=//p" release-files/release.conf 2>/dev/null | head -n 1)
+          for b in $DELETE "$BRANCH"; do
+            echo "Deleting branch $b"
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$b" || echo "Could not delete $b"
+          done

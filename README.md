@@ -74,6 +74,8 @@ With `JOBS=3` on 4 cores the nine executables take about 15 minutes.
 
  With `TOOLCHAIN=/path/opt/m68k-amigaos` an already extracted toolchain is used.
 
+**Publishing a release:** push a branch `release/<name>`, based on `main`, with a `release-files/` folder holding `release.conf` (`TAG=`, `TITLE=`, `TARGET=`, optionally `DELETE_BRANCHES=`), an optional `release-notes.md` and the files to attach. The workflow `.github/workflows/publish-release.yml` creates the release (or adds and replaces its files), checks `SHA256SUMS.txt`, then deletes the branch.
+
 The build is optimized for size (`-Os`), with `-O2` only on code that runs per pixel, per sample or per frame (list in `src/backends/platform/amigaaga/amigaaga.mk`): this takes the v7 executable from 5.15 down to 3.9 MB.
 
 ## Audio, subtitles and Workbench
