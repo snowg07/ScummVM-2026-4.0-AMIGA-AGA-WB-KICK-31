@@ -1185,8 +1185,8 @@ int main(int argc, char **argv) {
 	outNum((ULONG)files);
 	out(" files installed.\n");
 
-	/* not for add-ons, with YES only if ASSIGN too.  AssignLock() for now (it
-	 * keeps the lock if it works), User-Startup for the next boot */
+	/* the Assign: not for add-ons, with YES only if ASSIGN too.  AssignLock()
+	 * for now (it keeps the lock if it works), User-Startup for the next boot */
 	if (args[ARG_NOASSIGN] || cfgAddon)
 		doAssign = FALSE;
 	else if (args[ARG_ASSIGN] || s_yes)

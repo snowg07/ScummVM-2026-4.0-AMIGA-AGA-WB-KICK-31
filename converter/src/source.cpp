@@ -144,7 +144,7 @@ public:
 		return got;
 	}
 	void skip(uint64_t n) override {
-		RangeStream::skip(n);	// no CRC check after this
+		RangeStream::skip(n);
 		_left -= n;
 		_verify = false;
 	}
