@@ -77,7 +77,7 @@ size_t RangeStream::read(void *dst, size_t n) {
 
 namespace {
 
-/** Deflate entry, inflated on the fly. */
+// deflate entry, inflated on the fly, CRC checked at the end
 class InflateStream : public InStream {
 public:
 	InflateStream(RandomAccess *ra, uint64_t start, uint64_t compSize, uint64_t size, uint32_t crc, const std::string &name)
@@ -130,7 +130,7 @@ private:
 	bool _done = false;
 };
 
-/** Stored entry with CRC check at the end. */
+// stored entry, CRC checked at the end unless skip() was used
 class StoredStream : public RangeStream {
 public:
 	StoredStream(RandomAccess *ra, uint64_t start, uint64_t size, uint32_t crc, const std::string &name)
@@ -144,7 +144,7 @@ public:
 		return got;
 	}
 	void skip(uint64_t n) override {
-		RangeStream::skip(n);	// fast, but then the CRC cannot be checked
+		RangeStream::skip(n);	// no CRC check after this
 		_left -= n;
 		_verify = false;
 	}
@@ -162,7 +162,7 @@ ZipSource::ZipSource(std::unique_ptr<RandomAccess> ra) : _ra(std::move(ra)) {
 	if (fsize < 22)
 		throw Error("The file is not a ZIP archive.");
 
-	// End of central directory: within the last 64 KB + 22 bytes
+	// EOCD (PK\5\6) is within the last 22 bytes + 64 KB of comment
 	const size_t tail = (size_t)std::min<uint64_t>(fsize, 65536 + 22);
 	Bytes buf(tail);
 	_ra->readAt(fsize - tail, buf.data(), tail);
@@ -180,7 +180,7 @@ ZipSource::ZipSource(std::unique_ptr<RandomAccess> ra) : _ra(std::move(ra)) {
 	uint64_t cdSize = rd32le(e + 12);
 	uint64_t cdOffset = rd32le(e + 16);
 
-	// Zip64
+	// zip64: the locator (PK\6\7) just before the EOCD points to the zip64 EOCD (PK\6\6)
 	const uint64_t eocdPos = fsize - tail + eocd;
 	if ((count == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF) && eocdPos >= 20) {
 		uint8_t loc[20];
@@ -216,7 +216,7 @@ ZipSource::ZipSource(std::unique_ptr<RandomAccess> ra) : _ra(std::move(ra)) {
 		if (p + 46 + nameLen + extraLen + commentLen > cd.size())
 			throw Error("Damaged ZIP.");
 		const std::string rawName((const char *)h + 46, nameLen);
-		// Zip64 extra field: only the fields that are 0xFFFFFFFF
+		// zip64 extra field (id 1): only the fields set to 0xFFFFFFFF, in this order
 		const uint8_t *x = h + 46 + nameLen, *xend = x + extraLen;
 		while (x + 4 <= xend) {
 			const uint16_t id = rd16le(x), len = rd16le(x + 2);

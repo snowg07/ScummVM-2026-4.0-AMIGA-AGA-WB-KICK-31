@@ -241,7 +241,7 @@ void OSystem_AmigaAGA::initBackend() {
 	// debuglevel >= 4: PC sampler on (tools/profile.py)
 	if (gDebugLevel >= 4) {
 		AmigaAGA::profilerStart();
-		// dump exec's jump table (jmp abs.l = 4EF9) so profile.py --lvo can name ROM samples
+		// exec jump table (4EF9 = jmp abs.l), lets profile.py --lvo name ROM samples
 		const UWORD negSize = ((struct Library *)SysBase)->lib_NegSize;
 		for (int lvo = 30; lvo <= negSize - 6; lvo += 6) {
 			const UBYTE *entry = (const UBYTE *)SysBase - lvo;
@@ -455,7 +455,7 @@ Common::Path OSystem_AmigaAGA::getDefaultLogFileName() {
 }
 
 void OSystem_AmigaAGA::update() {
-	// timer callbacks can call delayMillis()/pollEvent()
+	// timer callbacks can call delayMillis()/pollEvent(), don't re-enter
 	if (_inUpdate)
 		return;
 	_inUpdate = true;

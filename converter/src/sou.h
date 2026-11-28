@@ -14,28 +14,25 @@
 
 namespace conv {
 
-/**
- * Rebuilds the original MONSTER.SOU (speech of Day of the Tentacle, Sam &
- * Max, Indiana Jones 4 CD, Full Throttle) from the compressed versions made
- * by ScummVM Tools (monster.so3 = MP3, .sog = Ogg Vorbis, .sof = FLAC), which
- * this ScummVM for the Amiga cannot play.
+/*
+ * MONSTER.SOU (DOTT, Sam & Max, Indy 4 CD, Full Throttle) rebuilt from the
+ * ScummVM Tools versions (.so3 MP3, .sog Vorbis, .sof FLAC), which the
+ * Amiga build cannot play.
  *
- * Compressed format (engines/scumm/sound.cpp, compress_scumm_sou):
- *   BE32 index size, then per sound: BE32 original offset, BE32 offset of
- *   its data after the index, BE32 number of lip sync tag bytes, BE32 size
- *   of the compressed audio; the data is tags + compressed audio.
- * Original format: "SOU " + 4 zero bytes, then at each original offset
- *   "VCTL" + BE32 (8 + tags) + tags + a Creative VOC file.
+ * compressed (compress_scumm_sou, engines/scumm/sound.cpp): BE32 index size,
+ *   then 16 bytes per sound: original offset, data offset after the index,
+ *   lip sync tag bytes, audio size (all BE32). Data = tags + compressed audio.
+ * original: "SOU " + 4 zero bytes; at each original offset "VCTL",
+ *   BE32 8 + tags, the tags, then a Creative VOC file.
  *
- * Every sound goes back to its original offset (the game scripts refer to
- * them), as 8-bit unsigned PCM at 'rate' Hz (11025: what Paula plays). The
- * lip sync tags use the 60 Hz speech timer, not the sample rate.
- *
+ * Sounds stay at their original offsets, the scripts point there.
+ * Written as u8 PCM at 'rate' (11025 for Paula). Lip sync tags count 60 Hz
+ * timer ticks, not samples, so resampling leaves them alone.
  * Returns the number of sounds.
  */
 int rebuildMonsterSou(RandomAccess &in, AudioFormat format, const std::string &outPath, const Reporter &rep, int rate = 11025);
 
-/** Original VOC file for 8-bit unsigned mono PCM. */
+// Creative VOC 1.10 with one 8-bit mono block
 Bytes makeVoc8(const Bytes &u8, int rate);
 
 } // namespace conv

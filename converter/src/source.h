@@ -15,7 +15,7 @@
 
 namespace conv {
 
-/** Sequential input. read() returns 0 only at the end. */
+// sequential, read() returns 0 only at EOF
 class InStream {
 public:
 	virtual ~InStream() {}
@@ -26,7 +26,6 @@ public:
 	Bytes readAll();
 };
 
-/** Random access input. */
 class RandomAccess {
 public:
 	virtual ~RandomAccess() {}
@@ -54,7 +53,7 @@ private:
 	size_t _size;
 };
 
-/** Part of a RandomAccess seen as a stream (stored ZIP entries, files). */
+// byte range of a RandomAccess as a stream (stored ZIP entries)
 class RangeStream : public InStream {
 public:
 	RangeStream(RandomAccess *ra, uint64_t start, uint64_t length) : _ra(ra), _pos(start), _end(start + length), _length(length) {}
@@ -66,13 +65,13 @@ private:
 	uint64_t _pos, _end, _length;
 };
 
-/** A file or directory of the game as found in the input. */
+// one file or directory of the input
 struct SourceEntry {
-	std::string path;		// ISO-8859-1, '/' separated, relative to the input root
+	std::string path;		// Latin-1, '/' separated, relative to the input root
 	std::string display;	// UTF-8, for messages
 	uint64_t size = 0;
 	bool isDir = false;
-	size_t index = 0;		// for the Source
+	size_t index = 0;		// Source's own index (ZIP item / disk path)
 };
 
 class Source {
@@ -80,15 +79,15 @@ public:
 	virtual ~Source() {}
 	const std::vector<SourceEntry> &entries() const { return _entries; }
 	virtual std::unique_ptr<InStream> open(const SourceEntry &e) = 0;
-	/** Random access to an entry, or null when it is compressed in a ZIP. */
+	// null for compressed (or encrypted) ZIP entries
 	virtual std::unique_ptr<RandomAccess> openRandom(const SourceEntry &e) = 0;
-	/** Name of the input without extension (e.g. the ZIP file name). */
+	// input name without extension, the default game name
 	std::string label;
 protected:
 	std::vector<SourceEntry> _entries;
 };
 
-/** ZIP file (stored or deflate, zip64) read with zlib. */
+// stored and deflate entries (zlib), zip64 too
 class ZipSource : public Source {
 public:
 	explicit ZipSource(std::unique_ptr<RandomAccess> ra);
@@ -105,7 +104,6 @@ private:
 	std::vector<Item> _items;
 };
 
-/** A folder on disk. */
 class DirSource : public Source {
 public:
 	explicit DirSource(const std::string &root);
@@ -116,10 +114,10 @@ private:
 	std::vector<std::string> _fsPaths;	// UTF-8 relative paths as on disk
 };
 
-/** Opens a ZIP file or a folder. */
+// ZIP file or folder
 std::unique_ptr<Source> openSource(const std::string &path);
 
-/** Copies a stream to a file, reporting the bytes done through 'tick'. */
+// 'tick' gets the size of every chunk written
 void copyToFile(InStream &in, const std::string &dest, const std::function<void(uint64_t)> &tick = nullptr);
 
 } // namespace conv

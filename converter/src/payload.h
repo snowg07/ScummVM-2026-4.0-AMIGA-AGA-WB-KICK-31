@@ -14,11 +14,8 @@
 
 namespace conv {
 
-/**
- * The ScummVM-AGA package (zip of the ScummVM-AGA folder: ScummVM,
- * ScummVM-v7, data/, README-AGA.txt, Source/, ...) linked into the program
- * by payload.S (.incbin), copied onto the HDF disks.
- */
+// ScummVM-AGA package zip (executables, data/, README-AGA.txt, ...) linked in
+// by payload.S (.incbin). The HDF and the standalone LHA take their files from it.
 const uint8_t *payloadData();
 size_t payloadSize();
 

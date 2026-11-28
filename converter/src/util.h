@@ -21,12 +21,12 @@ namespace conv {
 
 typedef std::vector<uint8_t> Bytes;
 
-/** Errors shown to the user (Italian text). */
+// the message is meant for the user
 struct Error : std::runtime_error {
 	explicit Error(const std::string &msg) : std::runtime_error(msg) {}
 };
 
-/** Progress and log callbacks shared by all the steps. */
+// log / progress / cancel hooks, any of them may be empty
 struct Reporter {
 	std::function<void(const std::string &)> log;
 	std::function<void(double fraction, const std::string &what)> progress;
@@ -43,7 +43,6 @@ std::string format(const char *fmt, ...)
 #endif
 	;
 
-// Byte order helpers
 inline uint16_t rd16le(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 inline uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 inline uint64_t rd64le(const uint8_t *p) { return (uint64_t)rd32le(p) | ((uint64_t)rd32le(p + 4) << 32); }
@@ -67,18 +66,16 @@ std::string dirName(const std::string &path);		// "a/b/c.txt" -> "a/b", "c" -> "
 std::string extension(const std::string &path);		// lower case, without dot
 std::string stripExtension(const std::string &name);
 
-/** UTF-8 (or CP437 when !utf8) to ISO-8859-1, the Amiga character set ('_' when impossible). */
+// UTF-8 (CP437 if !utf8) to Latin-1, the Amiga charset; '_' for anything else
 std::string toLatin1(const std::string &s, bool utf8);
-/** ISO-8859-1 to UTF-8 (for the Windows interface and the log). */
+// for the Windows GUI and the log
 std::string latin1ToUtf8(const std::string &s);
 
-/**
- * A name valid on an Amiga FFS volume: no ':' or '/', no control characters,
- * at most 30 characters (an extension is kept when shortening).
- */
+// Valid FFS name: no ':' or '/', no control chars, max 30 chars (AmigaDOS
+// limit). A short extension survives the cut.
 std::string amigaName(const std::string &latin1Name, size_t maxLen = 30);
 
-/** Files: thin wrappers that throw conv::Error with the file name. */
+// FILE* wrapper, throws conv::Error with the path
 class File {
 public:
 	File() {}
@@ -112,14 +109,14 @@ uint64_t fileSize(const std::string &path);
 void makeDirs(const std::string &path);
 void removeTree(const std::string &path);
 void removeFile(const std::string &path);
-/** Recursive listing: relative paths with '/' separators, directories end with '/'. */
+// recursive and sorted, relative with '/', directories end in '/'
 std::vector<std::string> listTree(const std::string &root);
 std::string joinPath(const std::string &a, const std::string &b);
 
-/** CRC-16 (polynomial 0xA001, as used by LHA). */
+// LHA's CRC-16 (reflected poly 0xA001)
 uint16_t crc16(uint16_t crc, const uint8_t *p, size_t n);
 
-/** Local time split for archive and filesystem dates. */
+// local time, for LHA and FFS dates
 struct DateTime {
 	int year, month, day, hour, minute, second;
 	static DateTime now();

@@ -5,7 +5,7 @@
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  *
- * Command line version (also used by the tests).
+ * Command line version, the one the tests run.
  */
 
 #include "convert.h"

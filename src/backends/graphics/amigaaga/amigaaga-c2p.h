@@ -35,8 +35,8 @@ namespace AmigaAGA {
 void c2pRect(const byte *chunky, int chunkyPitch, byte *const planes[8], int bytesPerRow,
 			 int x, int y, int w, int h);
 
-// like c2pRect(), but src is the rect's first pixel in any chunky buffer
-// (the game screen, say)
+// like c2pRect(), but src is the rect's first pixel in any chunky buffer,
+// e.g. right in the game screen
 void c2pBlock(const byte *src, int srcPitch, byte *const planes[8], int bytesPerRow,
 			  int x, int y, int w, int h);
 

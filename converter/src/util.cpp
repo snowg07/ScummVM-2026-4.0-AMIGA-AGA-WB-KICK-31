@@ -372,7 +372,6 @@ uint32_t DateTime::msdos() const {
 }
 
 uint32_t DateTime::amigaDays() const {
-	// days from 1978-01-01
 	static const int cum[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
 	uint32_t days = 0;
 	for (int y = 1978; y < year; y++)

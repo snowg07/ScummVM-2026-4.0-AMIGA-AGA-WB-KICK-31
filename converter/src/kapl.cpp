@@ -36,14 +36,14 @@ Header parseHeader(const uint8_t *h, bool ft) {
 	return hd;
 }
 
-/** Classic game path for a container entry, "" when not needed. */
+// "" = not part of the classic game
 std::string classicPath(const std::string &name, const std::string &language) {
 	const std::string l = toLower(name);
 	auto rest = [&](size_t n) { return name.substr(n); };
 	if (startsWithNoCase(l, "classic/")) {
 		std::string r = rest(8);
 		const size_t slash = r.find('/');
-		if (slash == 2) {	// language folder
+		if (slash == 2) {	// classic/xx/
 			if (toLower(r.substr(0, 2)) != language)
 				return std::string();
 			r = r.substr(3);
@@ -60,7 +60,7 @@ std::string classicPath(const std::string &name, const std::string &language) {
 		return "VIDEO/" + rest(6);
 	if (startsWithNoCase(l, "en/video/"))
 		return "VIDEO/" + rest(9);
-	return std::string();	// remastered graphics and audio: not usable on the Amiga
+	return std::string();	// remastered graphics and audio
 }
 
 } // namespace
@@ -92,7 +92,7 @@ std::vector<KaplFile> parseKaplIndex(const Bytes &head, uint64_t containerSize, 
 		files.push_back(f);
 	}
 
-	// Classic version: English if present, otherwise the first language found
+	// classic language: en if there, else the first one found
 	std::string language;
 	for (const KaplFile &f : files) {
 		const std::string l = toLower(f.name);

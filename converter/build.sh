@@ -16,9 +16,8 @@ mkdir -p "$OUT"
 OBJ=$(mktemp -d)
 trap 'rm -rf "$OBJ"' EXIT
 
-# Package zip (deflate), with the ScummVM-AGA folder at the top. Without the
-# sources (Source/, not copied onto the HDF disks: the converter's own
-# sources are in its distribution) and the shell scripts.
+# payload.zip, ScummVM-AGA/ at the top. No Source/ (not for the HDF disks,
+# the sources ship with the converter's distribution) and no shell scripts.
 python3 -I - "$PKG" "$OBJ/payload.zip" <<'EOF'
 import os, sys, zipfile
 src, dst = sys.argv[1], sys.argv[2]
@@ -35,7 +34,7 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
 EOF
 
 SRCS="util source audio sou rebuild kapl lha ffs icon games convert payload"
-build() {	# build <cxx> <cc> <suffix> <extra flags> <output> <main sources...>
+build() {	# build <cxx> <cc> <suffix> <extra flags> <output> <main sources...>, prints the objects
 	local cxx=$1 cc=$2 sfx=$3 flags=$4 out=$5; shift 5
 	local objs=""
 	for s in $SRCS; do
@@ -56,7 +55,7 @@ build() {	# build <cxx> <cc> <suffix> <extra flags> <output> <main sources...>
 objs=$(build g++ gcc .lx "" "$OUT/scummvm-aga-conv" "$HERE/src/cli.cpp")
 g++ -o "$OUT/scummvm-aga-conv" $objs -lz
 
-# Windows: window (default) and command line in the same exe
+# Windows: GUI by default, command line with arguments, one exe
 if command -v x86_64-w64-mingw32-g++ >/dev/null && [ -f "$HERE/win32/gui.cpp" ]; then
 	x86_64-w64-mingw32-windres -I "$HERE/win32" "$HERE/win32/app.rc" -O coff -o "$OBJ/app.res.o"
 	objs=$(build x86_64-w64-mingw32-g++ x86_64-w64-mingw32-gcc .w "-DUNICODE -D_UNICODE" "$OUT/x.exe" "$HERE/win32/gui.cpp")

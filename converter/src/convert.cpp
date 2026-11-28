@@ -46,7 +46,7 @@ bool isAudioTrack(const std::string &fileName) {
 
 namespace {
 
-/** Files that show where the game is (the SCUMM index files). */
+// SCUMM index files, they mark the game folder
 bool isIndexFile(const std::string &name, std::string &kind) {
 	const std::string n = toLower(baseName(name));
 	const std::string ext = extension(n);
@@ -65,13 +65,10 @@ bool isIndexFile(const std::string &name, std::string &kind) {
 	return false;
 }
 
-/**
- * Files the game does not need on the Amiga: DOS/Windows programs, shortcuts,
- * the DOSBox and ScummVM of the digital editions. 'keep' are names the
- * engine's detection reads (TROLL.EXE, DREAMWEB.EXE, ...); other engines than
- * SCUMM also keep their programs and overlays (Cruise *.OVL, DGDS SX.OVL, the
- * Sierra *.EXE used for the version, ...).
- */
+// Not needed on the Amiga: DOS/Windows programs, shortcuts, the DOSBox and
+// ScummVM bundled with digital releases. 'keep' = names the detection reads
+// (TROLL.EXE, DREAMWEB.EXE, ...). Non-SCUMM engines keep .exe/.com/.dll/.ovl
+// in general (Cruise *.OVL, DGDS SX.OVL, Sierra *.EXE for the version).
 bool isExcluded(const std::string &path, bool scumm, const std::set<std::string> &keep) {
 	const std::string n = toLower(baseName(path));
 	const std::string ext = extension(n);
@@ -94,10 +91,8 @@ bool isExcluded(const std::string &path, bool scumm, const std::set<std::string>
 	return false;
 }
 
-/**
- * Audio of the other engines compressed by ScummVM Tools (MP3, Ogg Vorbis,
- * FLAC), which this ScummVM cannot decode. QUEEN.1C is rebuilt instead.
- */
+// ScummVM Tools audio of the other engines (MP3, Vorbis, FLAC), the Amiga
+// build can't decode it. QUEEN.1C is rebuilt instead.
 bool isCompressedEngineAudio(const std::string &path) {
 	const std::string ext = extension(toLower(baseName(path)));
 	static const std::set<std::string> exts = {
@@ -106,7 +101,7 @@ bool isCompressedEngineAudio(const std::string &path) {
 	return exts.count(ext) > 0;
 }
 
-/** SCI audio resources compressed by compress_sci ("MP3 ", "OGG ", "FLAC" at the start). */
+// compress_sci output: starts with "MP3 ", "OGG " or "FLAC"
 bool isCompressedSciAudio(Source &src, const SourceEntry &e) {
 	const std::string n = toLower(baseName(e.path));
 	if (n != "resource.aud" && n != "resource.sfx" && !startsWithNoCase(n, "audio0") && extension(n) != "aud")
@@ -120,7 +115,7 @@ bool isCompressedSciAudio(Source &src, const SourceEntry &e) {
 	return !memcmp(tag, "MP3 ", 4) || !memcmp(tag, "OGG ", 4) || !memcmp(tag, "FLAC", 4);
 }
 
-/** Each path component made valid for FFS. */
+// amigaName() on every component
 std::string amigaPath(const std::string &rel) {
 	std::string out;
 	size_t pos = 0;
@@ -153,7 +148,7 @@ Bytes textBytes(const std::string &utf8) {
 	return Bytes(t.begin(), t.end());
 }
 
-/** Files of the embedded ScummVM-AGA package (zip), without the top folder. */
+// file of the embedded package, top folder stripped
 struct PayloadFile {
 	std::string path;	// relative, '/' separated, Latin-1
 	Bytes data;
@@ -181,14 +176,12 @@ std::vector<PayloadFile> readPayload(const uint8_t *data, size_t size) {
 	return files;
 }
 
-/**
- * The files of the embedded package that one game needs: its executable, the
- * engine's files in data/ and the documents (not the sources, not the shell
- * scripts). Used by the HDF and by the standalone LHA.
- */
+// What one game takes from the package: its executable, the engine's data/
+// files and the docs. No sources, no shell scripts. Shared by the HDF and
+// the standalone LHA.
 struct GamePackage {
 	std::vector<PayloadFile> files;
-	std::vector<std::string> missingData;	// data/ files the engine needs and the package lacks
+	std::vector<std::string> missingData;	// needed by the engine, not in the package
 };
 
 GamePackage gamePackage(const Options &opt, const std::string &executable, const std::string &engine) {
@@ -215,7 +208,7 @@ GamePackage gamePackage(const Options &opt, const std::string &executable, const
 	return pkg;
 }
 
-/** Where the sources are: the HDF and the standalone LHA carry the executable without its sources (GPL). */
+// GPL: the HDF and the standalone LHA carry binaries only, so point to the sources
 const char *const kSourcesText =
 	"ScummVM-AGA: unofficial port of ScummVM 2026.4.0 to AGA Amigas.\n"
 	"\n"
@@ -238,7 +231,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 	std::unique_ptr<Source> src = openSource(opt.input);
 	rep.info("Input: " + opt.input + format(" (%u entries)", (unsigned)src->entries().size()));
 
-	// ---- where is the game?
+	// ---- find the game
 	std::string rootPrefix, kind, container;
 	size_t bestDepth = 1000;
 	for (const SourceEntry &e : src->entries()) {
@@ -254,8 +247,8 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		if (isRemasteredContainer(e.path) && container.empty())
 			container = e.path;
 	}
-	// The other engines, from ScummVM's detection tables: a known variant wins
-	// over SCUMM index files deeper in the archive (SCI's RESOURCE.000, ...)
+	// other engines from the detection tables; a known variant beats SCUMM
+	// index files deeper in the archive (SCI's RESOURCE.000, ...)
 	GameMatch game;
 	bool other = findGame(src->entries(), game);
 	const bool scummFound = !kind.empty() || !container.empty();
@@ -278,8 +271,8 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 
 	// ---- name and executable
 	std::string name = opt.gameName.empty() ? latin1Text(src->label) : latin1Text(opt.gameName);
-	// 25 characters: the drawer's icon "<name>.info" must fit in the 30 of AmigaDOS,
-	// or it gets shortened and no longer belongs to the drawer
+	// 25, so that the drawer icon "<name>.info" stays within the 30 chars of
+	// AmigaDOS. A shortened .info no longer belongs to its drawer.
 	name = amigaName(name, 25);
 	res.gameName = name;
 	std::string engine = "scumm";
@@ -318,7 +311,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 	} cleanup{ staging };
 
 	// ---- copy and convert
-	std::set<std::string> written;	// lower case Amiga paths (FFS is case insensitive)
+	std::set<std::string> written;	// lower case, FFS is case insensitive
 	std::vector<std::pair<std::string, std::string>> files;	// Amiga path, file on disk
 	auto stagePath = [&](const std::string &amigaRel) {
 		return joinPath(gameDir, latin1ToUtf8(amigaRel));
@@ -337,7 +330,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 			total += e.size;
 
 	if (kind.empty() && !container.empty()) {
-		// Remastered / Special Edition: the classic game inside the container
+		// Remastered / Special Edition: pull the classic game out of the container
 		rep.info("Remastered/Special Edition: extracting the classic game from " + latin1ToUtf8(container));
 		const SourceEntry *ce = nullptr;
 		for (const SourceEntry &e : src->entries())
@@ -356,8 +349,8 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		}
 	} else {
 		const std::string prefix = rootPrefix.empty() ? std::string() : rootPrefix + "/";
-		std::map<std::string, int> sanAudio;	// SAN movies with separate audio (compressed by ScummVM Tools)
-		std::vector<std::string> skippedAudio;	// compressed audio of the other engines
+		std::map<std::string, int> sanAudio;	// 1 = audio file, 2 = .san, 3 = movie with separate Tools audio
+		std::vector<std::string> skippedAudio;	// Tools-compressed audio of the other engines
 		for (const SourceEntry &e : src->entries()) {
 			rep.checkCancel();
 			if (e.isDir || (!prefix.empty() && !startsWithNoCase(e.path, prefix)))
@@ -462,7 +455,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 				res.warnings.push_back("Movie with separate audio (compressed with ScummVM Tools), not supported: " + latin1ToUtf8(kv.first) + ".san");
 	}
 
-	// ---- launcher: project icon "Play" in the game drawer
+	// ---- "Play" project icon in the game drawer
 	const std::string play = joinPath(gameDir, "Play");
 	writeWholeFile(play, textBytes(
 		"Double-click the \"Play\" icon to start " + latin1ToUtf8(name) + " with " + res.executable + ".\n"
@@ -475,7 +468,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		if (rel.back() != '/')
 			res.gameBytes += fileSize(joinPath(gameDir, rel));
 
-	// An output interrupted by an error or by "Cancel" is not left half written
+	// half-written outputs go away on error or Cancel
 	struct PartialOutput {
 		std::string path;
 		bool done = false;
@@ -485,12 +478,12 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		}
 	};
 
-	// The formats share the second part of the progress bar
+	// the outputs share the last 40% of the progress bar
 	const int formats = (opt.makeLha ? 1 : 0) + (opt.makeHdf ? 1 : 0) + (opt.makeStandalone ? 1 : 0);
 	const double span = 0.4 / std::max(formats, 1);
 	double base = 0.6;
 
-	// The package files of this game, read once for the HDF and the standalone LHA
+	// package files, read once for both the HDF and the standalone LHA
 	std::unique_ptr<GamePackage> pkg;
 	auto package = [&]() -> const GamePackage & {
 		if (!pkg) {
@@ -501,7 +494,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		return *pkg;
 	};
 
-	// The game drawer into an LHA archive, except the top level file 'skip'
+	// game drawer into 'lha', minus the top level file 'skip'
 	auto addGameTree = [&](LhaWriter &lha, double from, double to, const std::string &skip) {
 		const std::vector<std::string> tree = listTree(gameDir);
 		size_t i = 0;
@@ -543,7 +536,6 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		const std::string volume = amigaName(name, 30);
 		FfsImage img(volume);
 		img.addData("disk.info", makeIcon(IconKind::Disk));
-		// only what this game needs: its executable, the engine's files in data/, the documents
 		for (const PayloadFile &f : p.files) {
 			img.addData(f.path, f.data);
 			if (f.executable)
@@ -561,7 +553,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 				img.addFile(name + "/" + a, joinPath(gameDir, rel));
 		}
 		img.addData(name + "/Play.info", makeIcon(IconKind::Project, volume + ":" + res.executable));
-		// room for saves and the configuration: 10% of the game, at least 2 MB
+		// room for saves and config: 10% of the game, at least 2 MB
 		const uint64_t freeBytes = std::max<uint64_t>(2 * 1024 * 1024, res.gameBytes / 10);
 		Reporter sub = rep;
 		sub.progress = [&](double f, const std::string &w) { rep.step(base + span * f, w); };
@@ -570,11 +562,9 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		base += span;
 	}
 
-	// ---- Standalone LHA: the game drawer with its own copy of ScummVM in the
-	// drawer "ScummVM" inside it, which is the executable's PROGDIR: (scummvm.ini,
-	// saves/ and data/ go there). The "Play" icon names it relative to the game
-	// drawer, so the archive works wherever it is unpacked, without installing
-	// ScummVM-AGA or the ScummVM: assign.
+	// ---- standalone LHA: ScummVM goes into <game>/ScummVM, which is its PROGDIR:
+	// (scummvm.ini, saves/, data/). Play.info names it relative to the game
+	// drawer, so it works wherever it is unpacked, no install, no ScummVM: assign.
 	if (opt.makeStandalone) {
 		rep.step(base, "Creating the standalone LHA archive");
 		const GamePackage &p = package();

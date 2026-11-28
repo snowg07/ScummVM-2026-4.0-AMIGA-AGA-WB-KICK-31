@@ -5,14 +5,12 @@
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  *
- * Windows interface (Win32, no other libraries): a window where the game's
- * ZIP is dropped, the output folder and formats are chosen, and the
- * conversion runs in a worker thread with a progress bar and a log.
+ * Plain Win32 front end, no extra libraries: drop the game's ZIP, pick the
+ * output folder and formats; the conversion runs in a worker thread.
  *
- * With two or more arguments the program works from the command prompt:
+ * Two or more arguments run it from the command prompt:
  *   ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
- * With one argument (a file dropped on the .exe icon) the window opens with
- * that file already chosen.
+ * One argument (a file dropped on the .exe icon): the window opens with it.
  */
 
 #ifndef UNICODE
@@ -87,7 +85,7 @@ HANDLE g_worker = nullptr;
 std::atomic<bool> g_cancel(false);
 std::wstring g_lastOutput;
 
-int S(int v) {	// scales a 96-dpi size
+int S(int v) {	// 96 dpi units to pixels
 	return MulDiv(v, g_dpi, 96);
 }
 
@@ -259,7 +257,7 @@ bool pickFolder(std::wstring &result, const wchar_t *title) {
 		dlg->Release();
 		return ok;
 	}
-	// Older Windows: SHBrowseForFolder
+	// no IFileOpenDialog (before Vista): SHBrowseForFolder
 	BROWSEINFOW bi = {};
 	bi.hwndOwner = g_wnd;
 	bi.lpszTitle = title;
@@ -481,7 +479,7 @@ void conPrint(const std::wstring &s) {
 	DWORD written;
 	if (h && h != INVALID_HANDLE_VALUE) {
 		if (!WriteConsoleW(h, s.c_str(), (DWORD)s.size(), &written, nullptr)) {
-			const std::string u = toUtf8(s);	// redirected to a file
+			const std::string u = toUtf8(s);	// redirected, write UTF-8 bytes
 			WriteFile(h, u.data(), (DWORD)u.size(), &written, nullptr);
 		}
 	}

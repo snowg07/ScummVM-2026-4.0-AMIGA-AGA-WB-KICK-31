@@ -29,7 +29,7 @@
 class AmigaAGAGraphicsManager;
 
 // IDCMP of the backdrop window (rawkeys, buttons, delta mouse) -> ScummVM
-// events. Ctrl-C to the process (from the Shell, say) quits.
+// events. Ctrl-C to the process (e.g. from the Shell) quits.
 class AmigaAGAEventSource : public Common::EventSource {
 public:
 	AmigaAGAEventSource();

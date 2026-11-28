@@ -13,32 +13,28 @@
 
 namespace conv {
 
-/**
- * Double Fine "KAPL" containers of the Remastered/Special Editions, which
- * include the classic games: tenta.cle (Day of the Tentacle, with Maniac
- * Mansion), monkey1.pak, monkey2.pak, full.data (Full Throttle).
- * Index format as read by ScummVM (ScummPAKFile::readIndex in
- * engines/scumm/file_engine.cpp); Full Throttle uses 24-byte records with a
- * 64-bit start.
+/*
+ * Double Fine "KAPL" containers of the Remastered / Special Editions, with
+ * the classic game inside: tenta.cle (DOTT + Maniac Mansion), monkey1.pak,
+ * monkey2.pak, full.data (Full Throttle). Index as read by
+ * ScummPAKFile::readIndex (engines/scumm/file_engine.cpp): 20-byte records,
+ * 24 with a 64-bit start in Full Throttle.
  */
 bool isRemasteredContainer(const std::string &fileName);
 
 struct KaplFile {
 	std::string name;		// as stored, '/' separated
-	std::string outPath;	// where it goes in the classic game folder, "" = not needed
+	std::string outPath;	// path in the classic game folder, "" = skip
 	uint64_t start = 0, length = 0;
 };
 
-/**
- * Extracts the classic game from the container into 'destDir':
- * classic/<language>/x -> x, maniac/x -> MANIAC/x, (en/)data/x -> DATA/x,
- * (en/)video/x -> VIDEO/x. The remastered audio and graphics are skipped.
- * Works on a plain stream (read once, in order), so a container compressed
- * in a ZIP needs no temporary copy. Returns the number of files written.
- */
+// classic/<lang>/x -> x, maniac/x -> MANIAC/x, (en/)data/x -> DATA/x,
+// (en/)video/x -> VIDEO/x. Remastered audio and graphics are dropped.
+// Reads the stream once, front to back, so a deflated container needs no
+// temp copy. Returns the number of files written.
 int extractRemastered(InStream &in, const std::string &containerName, const std::string &destDir, const Reporter &rep);
 
-/** Parses the index (exposed for the tests). */
+// public for the tests
 std::vector<KaplFile> parseKaplIndex(const Bytes &head, uint64_t containerSize, bool fullThrottle);
 
 } // namespace conv

@@ -17,39 +17,32 @@
 
 namespace conv {
 
-/**
- * Builds a hardfile (.hdf) or a floppy disk image (.adf) holding one Amiga Fast File System volume
- * ("DOS\1", 512-byte blocks), without a Rigid Disk Block: WinUAE and
- * Amiga Forever mount it with their default geometry for such files
- * (32 sectors, 1 surface, 2 reserved blocks, 512 bytes per block).
- *
- * Structures as described in the Amiga ROM Kernel Manuals and the ADF FAQ:
- * root block in the middle, bitmap blocks (+ extension blocks), file
- * header and extension blocks with 72 data block pointers each, raw FFS
- * data blocks, 72-entry hash tables with the non-international hash.
+/*
+ * One FFS volume ("DOS\1", 512-byte blocks): a bare .hdf without RDB, or an .adf.
+ * WinUAE / Amiga Forever mount such hardfiles with their default geometry
+ * (32 sectors, 1 surface, 2 reserved blocks).
+ * As in the RKM and the ADF FAQ: root in the middle, bitmap + extension blocks,
+ * 72 pointers per header/extension block, raw data blocks (no OFS headers),
+ * non-international hash.
  */
 class FfsImage {
 public:
 	explicit FfsImage(const std::string &volumeName);
 
-	/** Paths are ISO-8859-1, '/' separated; parent directories are created. */
+	// Latin-1 paths, '/' separated, missing parents are created
 	void addDirectory(const std::string &path);
 	void addFile(const std::string &path, const std::string &sourceFile);
 	void addData(const std::string &path, const Bytes &data);
 
-	/** Writes the image with at least 'freeBytes' of free space. */
+	// leaves at least 'freeBytes' free
 	void write(const std::string &hdfPath, uint64_t freeBytes, const Reporter &rep);
 
-	/** Size the image will have (for messages). */
 	uint64_t estimateSize(uint64_t freeBytes) const;
 
-	/**
-	 * Writes an 880 KB floppy disk image (.adf, 1760 blocks, root block 880,
-	 * not bootable); throws if the files do not fit.
-	 */
+	// 880 KB floppy: 1760 blocks, root at 880, not bootable. Throws if it doesn't fit.
 	void writeAdf(const std::string &adfPath, const Reporter &rep);
 
-	/** Largest file that can still be added to the root of an .adf. */
+	// biggest file that still fits in the root of the .adf
 	uint64_t adfRoomForFile() const;
 
 private:
@@ -61,12 +54,12 @@ private:
 		std::string sourceFile;	// files: on disk...
 		Bytes data;				// ...or in memory
 		uint64_t size = 0;
-		// layout
+		// set by writeImage()
 		uint32_t header = 0;
 		std::vector<uint32_t> extBlocks;
 		std::vector<std::pair<uint32_t, uint32_t>> extents;	// data: (first block, count)
 		uint32_t dataBlocks = 0;
-		uint32_t dataBlock(uint32_t i) const;					// block of the i-th data block
+		uint32_t dataBlock(uint32_t i) const;					// block number of data block i
 	};
 	Node *findOrMakeDir(const std::string &path);
 	Node *addNode(const std::string &path, bool isDir);
@@ -79,7 +72,7 @@ private:
 	DateTime _time;
 };
 
-/** Hash of a name in a directory block (non-international FFS). */
+// hash table slot of a name (non-international)
 uint32_t ffsHash(const std::string &latin1Name);
 
 } // namespace conv

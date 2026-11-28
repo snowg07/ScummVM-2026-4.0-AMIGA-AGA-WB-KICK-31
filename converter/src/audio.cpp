@@ -64,7 +64,7 @@ static Pcm decodeWav(const uint8_t *d, size_t n, const std::string &name) {
 			channels = rd16le(c + 2);
 			rate = (int)rd32le(c + 4);
 			bits = rd16le(c + 14);
-			if (tag == 0xFFFE && len >= 26)	// WAVE_FORMAT_EXTENSIBLE: sub-format
+			if (tag == 0xFFFE && len >= 26)	// WAVE_FORMAT_EXTENSIBLE: real tag in the sub-format GUID
 				tag = rd16le(c + 24);
 		} else if (!memcmp(d + p, "data", 4)) {
 			data = c;
@@ -145,18 +145,18 @@ std::vector<float> resample(const std::vector<float> &in, int inRate, int outRat
 	if (inRate == outRate || in.empty())
 		return in;
 	const double ratio = (double)outRate / inRate;
-	// Cut-off a little below the lower Nyquist frequency
+	// cutoff a bit below the lower of the two Nyquist frequencies
 	const double cutoff = (ratio < 1.0 ? ratio : 1.0) * 0.92;
 	const int half = (int)std::ceil(12.0 / cutoff);		// taps on each side
 	const int phases = 512;
 
-	// Polyphase table: Blackman-windowed sinc, sampled at 'phases' fractions
+	// polyphase table, Blackman-windowed sinc
 	std::vector<float> table((size_t)phases * (2 * half));
 	for (int ph = 0; ph < phases; ph++) {
 		const double frac = (double)ph / phases;
 		double sum = 0;
 		for (int k = 0; k < 2 * half; k++) {
-			const double x = (k - half + 1) - frac;	// distance of tap k from the output position
+			const double x = (k - half + 1) - frac;	// distance from tap k to the output position
 			const double t = x * cutoff;
 			const double sinc = (std::fabs(t) < 1e-9) ? 1.0 : std::sin(kPi * t) / (kPi * t);
 			const double w = x / half;
@@ -165,7 +165,7 @@ std::vector<float> resample(const std::vector<float> &in, int inRate, int outRat
 			table[(size_t)ph * 2 * half + k] = (float)v;
 			sum += v;
 		}
-		// unity DC gain for every phase
+		// normalise each phase to unity DC gain
 		for (int k = 0; k < 2 * half; k++)
 			table[(size_t)ph * 2 * half + k] = (float)(table[(size_t)ph * 2 * half + k] / sum);
 	}

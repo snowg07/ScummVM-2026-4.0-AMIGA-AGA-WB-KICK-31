@@ -32,13 +32,13 @@ struct Block {
 	uint8_t *bytes() { return (uint8_t *)l; }
 };
 
-// The image is big endian: blocks are kept as native longs and swapped when written
+// blocks are native longs here, swapped to big endian on write
 void putName(Block &b, const std::string &name) {
 	uint8_t raw[32] = { 0 };
 	const size_t n = std::min<size_t>(name.size(), 30);
 	raw[0] = (uint8_t)n;
 	memcpy(raw + 1, name.data(), n);
-	// byte offset BSIZE - 80, stored big endian
+	// BSTR name at byte BSIZE - 80, packed as BE longs
 	for (int i = 0; i < 8; i++)
 		b.l[(BSIZE - 80) / 4 + i] = rd32be(raw + 4 * i);
 }
@@ -200,7 +200,7 @@ void FfsImage::writeAdf(const std::string &adfPath, const Reporter &rep) {
 }
 
 uint64_t FfsImage::adfRoomForFile() const {
-	// boot blocks, root, one bitmap block, the files, the new file's header
+	// boot blocks + root + bitmap + files so far + the new file's header
 	const uint64_t used = RESERVED + 1 + bitmapBlocksFor(ADF_BLOCKS) + usedBlocks() + 1;
 	if (used >= ADF_BLOCKS)
 		return 0;
@@ -211,7 +211,7 @@ uint64_t FfsImage::adfRoomForFile() const {
 }
 
 void FfsImage::writeImage(const std::string &hdfPath, uint64_t total, bool canGrow, const Reporter &rep) {
-	// ---- layout: sequential allocation around the root area in the middle
+	// ---- layout: allocate in order, jump over the root area in the middle
 	uint32_t root = 0, bmCount = 0, bmExtCount = 0;
 	std::vector<Node *> order;
 	for (int attempt = 0;; attempt++) {
@@ -221,8 +221,8 @@ void FfsImage::writeImage(const std::string &hdfPath, uint64_t total, bool canGr
 		const uint32_t midEnd = root + 1 + bmCount + bmExtCount;
 		uint64_t next = RESERVED;
 		bool ok = true;
-		// Sequential allocation; data may be split around the root area
-		// (needed on floppies, where it sits in the middle of 1760 blocks)
+		// a file's data may be split around the root area (happens on floppies,
+		// where the root sits in the middle of the 1760 blocks)
 		auto allocRun = [&](uint32_t count, std::vector<std::pair<uint32_t, uint32_t>> &runs) {
 			while (count && ok) {
 				if (next >= root && next < midEnd)
@@ -290,7 +290,7 @@ void FfsImage::writeImage(const std::string &hdfPath, uint64_t total, bool canGr
 	// ---- metadata blocks
 	std::map<uint32_t, Block> meta;
 	auto fillDir = [&](Block &b, Node *dir) {
-		// hash table with chains (next entry stored in each header)
+		// hash table; collisions chain through each header's hash_chain
 		std::map<uint32_t, uint32_t> last;	// bucket -> last header in chain
 		for (auto &c : dir->children) {
 			const uint32_t h = ffsHash(c->name);
@@ -343,7 +343,7 @@ void FfsImage::writeImage(const std::string &hdfPath, uint64_t total, bool canGr
 	rb.l[0] = T_HEADER;
 	rb.l[3] = HT_SIZE;
 	fillDir(rb, &_root);
-	rb.l[(BSIZE - 200) / 4] = 0xFFFFFFFFu;	// bitmap valid
+	rb.l[(BSIZE - 200) / 4] = 0xFFFFFFFFu;	// bm_flag: bitmap valid
 	std::vector<uint32_t> bmBlocks;
 	for (uint32_t i = 0; i < bmCount; i++)
 		bmBlocks.push_back(root + 1 + i);
@@ -382,14 +382,13 @@ void FfsImage::writeImage(const std::string &hdfPath, uint64_t total, bool canGr
 			sum += x.l[j];
 		x.l[0] = (uint32_t)(-(int32_t)sum);
 	}
-	// Checksums of the header type blocks (root, directories, files, extensions)
+	// header checksums: root, dirs, files, extension blocks
 	headerChecksum(meta[root]);
 	for (Node *n : order) {
 		headerChecksum(meta[n->header]);
 		for (uint32_t e : n->extBlocks)
 			headerChecksum(meta[e]);
 	}
-	// Boot block
 	Block boot;
 	boot.l[0] = 0x444F5301;	// "DOS\1"
 	boot.l[2] = root;
@@ -453,7 +452,7 @@ void FfsImage::writeImage(const std::string &hdfPath, uint64_t total, bool canGr
 			b += sg.count;
 			rep.step((double)b / total, "Disk: " + latin1ToUtf8(n->name));
 		} else {
-			// free space up to the next used block
+			// zeros up to the next used block
 			uint64_t nextUsed = total;
 			if (metaIt != meta.end())
 				nextUsed = std::min<uint64_t>(nextUsed, metaIt->first);

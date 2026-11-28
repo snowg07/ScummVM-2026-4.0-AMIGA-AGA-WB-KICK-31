@@ -15,7 +15,7 @@
 namespace conv {
 
 static uint8_t vocRateByte(int rate) {
-	// Values recognised exactly by ScummVM's getSampleRateFromVOCRate()
+	// rates ScummVM's getSampleRateFromVOCRate() maps back exactly
 	if (rate == 11025)
 		return 0xA5;
 	if (rate == 22050)
@@ -31,7 +31,7 @@ Bytes makeVoc8(const Bytes &u8, int rate) {
 	put16le(v, 0x001A);			// header size
 	put16le(v, 0x010A);			// version 1.10
 	put16le(v, 0x1129);			// ~version + 0x1234
-	// Block 1: sound data
+	// block 1 (sound data): 24-bit length, rate byte, codec
 	const uint32_t len = (uint32_t)u8.size() + 2;
 	v.push_back(1);
 	v.push_back((uint8_t)len);
@@ -95,7 +95,7 @@ int rebuildMonsterSou(RandomAccess &in, AudioFormat audioFormat, const std::stri
 		Pcm pcm = decodeAudio(comp.data(), comp.size(), audioFormat, format("sound %u", (unsigned)i));
 		Bytes u8 = toUnsigned8(resample(pcm.samples, pcm.rate, rate));
 
-		// Must end before the next sound (MP3 adds a little padding)
+		// must end before the next sound (decoded MP3 comes out a bit longer)
 		const uint64_t limit = (i + 1 < entries.size()) ? entries[i + 1].orgOffset : UINT64_MAX;
 		const uint64_t fixed = 8 + e.tags + 26 + 6 + 1;	// VCTL, tags, VOC header, block header, terminator
 		if (pos + fixed + u8.size() > limit) {

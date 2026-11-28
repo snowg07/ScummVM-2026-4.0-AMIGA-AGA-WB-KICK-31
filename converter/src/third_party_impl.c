@@ -1,4 +1,4 @@
-/* Implementations of the single-file audio decoders (public domain / MIT-0). */
+/* dr_mp3, dr_flac, stb_vorbis implementations (public domain / MIT-0) */
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
 #include "../third_party/dr_mp3.h"

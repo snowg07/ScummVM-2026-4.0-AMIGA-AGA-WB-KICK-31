@@ -13,7 +13,7 @@
 
 namespace conv {
 
-/** Mono audio, samples in -1..1. */
+// mono, samples in -1..1
 struct Pcm {
 	std::vector<float> samples;
 	int rate = 0;
@@ -21,22 +21,21 @@ struct Pcm {
 
 enum class AudioFormat { Unknown, Vorbis, Mp3, Flac, Wav };
 
-/** From the file extension (ogg, mp3, flac, wav). */
 AudioFormat audioFormatFromExtension(const std::string &ext);
 
-/** Decodes a whole file in memory and mixes it down to mono. */
+// whole file in memory, mixed down to mono
 Pcm decodeAudio(const uint8_t *data, size_t size, AudioFormat format, const std::string &name);
 
-/** Windowed-sinc resampling (with low-pass filtering when downsampling). */
+// windowed sinc, low-pass filtered when downsampling
 std::vector<float> resample(const std::vector<float> &in, int inRate, int outRate);
 
-/** Unsigned 8-bit samples with triangular dither. */
+// with triangular dither
 Bytes toUnsigned8(const std::vector<float> &in);
 
-/** WAV file: mono, unsigned 8-bit (what tools/ogg2wav.sh makes for the Amiga). */
+// mono unsigned 8-bit WAV, like the ones tools/ogg2wav.sh makes
 Bytes makeWav8(const Bytes &u8, int rate);
 
-/** Whole conversion: compressed track -> WAV mono 8 bit 'rate' Hz. */
+// decode, resample to 'rate', 8-bit mono WAV
 Bytes convertTrackToWav8(const uint8_t *data, size_t size, AudioFormat format, const std::string &name, int rate = 11025);
 
 } // namespace conv

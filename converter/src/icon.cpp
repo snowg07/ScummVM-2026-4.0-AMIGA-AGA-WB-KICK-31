@@ -120,7 +120,7 @@ Art render(const char *const *rows) {
 			case '.': c = 2; break;
 			case 'o': c = 3; break;
 			default:
-				// letters drawn in black (a minimal "SCUMMVM" label)
+				// letters in black, for the "SCUMMVM" label
 				c = (r[x] >= 'A' && r[x] <= 'Z') ? 1 : 0;
 			}
 			for (int p = 0; p < 2; p++)

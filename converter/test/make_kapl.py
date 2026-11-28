@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds a synthetic Double Fine "KAPL" container (format of ScummPAKFile::readIndex
-in engines/scumm/file_engine.cpp) to test the converter.
+"""Fake Double Fine KAPL container for the converter tests (layout as read by
+ScummPAKFile::readIndex, engines/scumm/file_engine.cpp).
 Usage: make_kapl.py <out> <ft:0|1> <name-in-pak>=<file on disk> ...
 """
 import struct, sys

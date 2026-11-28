@@ -10,19 +10,13 @@
  *   scummvm-aga-dist <ScummVM-AGA folder> <output folder> --version V --installer <Install-ScummVM>
  *                    [--variants variants.txt]
  *
- * Writes
- *   ScummVM-AGA-V.lha               the ScummVM-AGA drawer with Workbench icons,
- *                                   all the executables
- *   ScummVM-AGA-V-diskN.adf         installation floppies of the "base" set
- *                                   (ScummVM, ScummVM-v7, docs, sources): the
- *                                   archive split into parts (ScummVM-AGA.lha.N
- *                                   on the volume ScummVM-AGA-N), the
- *                                   "Install-ScummVM" program and a ReadMe on disk 1
- *   ScummVM-AGA-V-<set>-diskN.adf   one add-on set per other executable of
- *                                   variants.txt (volumes ScummVM-<set>-N,
- *                                   archive ScummVM-<set>.lha.N): the
- *                                   executable and its files in data/, which
- *                                   Install-ScummVM adds to the installed drawer
+ *   ScummVM-AGA-V.lha              the whole drawer with icons, every executable
+ *   ScummVM-AGA-V-diskN.adf        base set (ScummVM, ScummVM-v7, docs, sources):
+ *                                  ScummVM-AGA.lha.N on volume ScummVM-AGA-N,
+ *                                  Install-ScummVM and a ReadMe on disk 1
+ *   ScummVM-AGA-V-<set>-diskN.adf  add-on set per other executable in variants.txt:
+ *                                  ScummVM-<set>.lha.N on ScummVM-<set>-N, the
+ *                                  executable and its data/ files
  */
 
 #include "ffs.h"
@@ -87,11 +81,8 @@ std::string mb(uint64_t bytes) {
 	return format("%.1f", bytes / 1048576.0);
 }
 
-/**
- * LHA archive of the files of 'pkg' accepted by 'keep' (relative paths), with
- * icons for the executables in 'exes', under the folder 'folder' ("" = at the
- * top). Returns the bytes unpacked.
- */
+// files of 'pkg' that pass 'keep', under 'folder' ("" = top), tool icons for
+// 'exes'. Returns the unpacked size.
 uint64_t writeArchive(const std::string &pkg, const std::string &lhaPath, const std::string &folder,
 					  const std::function<bool(const std::string &)> &keep, const std::vector<std::string> &exes,
 					  const Reporter &rep) {
@@ -110,7 +101,7 @@ uint64_t writeArchive(const std::string &pkg, const std::string &lhaPath, const 
 	for (const std::string &rel : listTree(pkg)) {
 		const std::string a = toLatin1(rel, true);
 		if (rel.back() == '/') {
-			// a drawer only if something in it is kept (or it is saves/ of the base)
+			// only drawers with something kept inside (or saves/ for the base set)
 			const std::string dir = a.substr(0, a.size() - 1);
 			bool any = (dir == "saves" && keep("saves/"));
 			for (const std::string &r2 : listTree(joinPath(pkg, rel)))
@@ -124,7 +115,7 @@ uint64_t writeArchive(const std::string &pkg, const std::string &lhaPath, const 
 			continue;
 		}
 		if (endsWithNoCase(rel, ".info") || !keep(rel))
-			continue;	// icons are made here
+			continue;	// icons are generated, not copied
 		lha.addFile(pre + a, joinPath(pkg, rel), rep);
 		total += fileSize(joinPath(pkg, rel));
 	}
@@ -188,7 +179,6 @@ std::string baseReadme(const std::string &version, int disks, const std::vector<
 		"distributed or supported by the ScummVM team.\n";
 }
 
-/** Text wrapped at 'width' columns, each line indented by 'indent' spaces. */
 std::string wrap(const std::string &s, size_t width, size_t indent) {
 	std::string out, line;
 	std::istringstream words(s);
@@ -247,7 +237,7 @@ struct DiskSet {
 	bool addon = false;
 };
 
-/** Splits an archive over floppies: each disk takes as much as fits. */
+// fills one floppy after the other until the archive is used up
 void writeDisks(const DiskSet &ds, const Bytes &archive, uint64_t unpacked, const std::string &version,
 				const Bytes &installer, const std::function<std::string(int)> &readme, const std::string &out,
 				const Reporter &rep) {
@@ -265,7 +255,7 @@ void writeDisks(const DiskSet &ds, const Bytes &archive, uint64_t unpacked, cons
 			cfg += "addon=1\nname=" + ds.name + "\n";
 		img.addData("Install-ScummVM.cfg", text(cfg));
 	};
-	// the number of disks does not change the size of disk 1's small files
+	// disk 1 is probed with disks=99, the real count won't change its small files
 	std::vector<size_t> parts;
 	size_t pos = 0;
 	while (pos < archive.size()) {
@@ -342,7 +332,7 @@ int main(int argc, char **argv) {
 			for (const std::string &d : v.data)
 				addonFiles.insert("data/" + d);
 		}
-		// data/ files shared by the base set stay in it
+		// data/ files the base set also uses stay there
 		for (const Variant &v : variants)
 			if (v.set == "base")
 				for (const std::string &d : v.data)
@@ -352,13 +342,13 @@ int main(int argc, char **argv) {
 		const std::string base = std::string("ScummVM-AGA-") + version;
 		const Bytes installerExe = readWholeFile(installer);
 
-		// 1. Complete archive
+		// 1. full archive
 		const std::string lhaPath = joinPath(out, base + ".lha");
 		const uint64_t unpackedAll = writeArchive(pkg, lhaPath, kFolder, [](const std::string &) { return true; }, exes, rep);
 		printf("%s: %llu bytes (%llu unpacked)\n", lhaPath.c_str(), (unsigned long long)fileSize(lhaPath),
 			   (unsigned long long)unpackedAll);
 
-		// 2. Base floppies: everything but the add-on executables and their data
+		// 2. base floppies, without the add-on executables and their data
 		{
 			const std::string tmp = joinPath(out, base + ".base.tmp");
 			const uint64_t unpacked = writeArchive(pkg, tmp, kFolder,
@@ -374,7 +364,7 @@ int main(int argc, char **argv) {
 					   [&](int disks) { return baseReadme(version, disks, addons); }, out, rep);
 		}
 
-		// 3. One add-on set per other executable, unpacked into the ScummVM-AGA drawer
+		// 3. one add-on set per other executable, unpacked into the ScummVM-AGA drawer
 		for (const Variant &v : addons) {
 			std::set<std::string> mine = { v.exe };
 			for (const std::string &d : v.data)

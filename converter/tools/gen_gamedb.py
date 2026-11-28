@@ -3,13 +3,12 @@
 
 Usage: gen_gamedb.py <scummvm source> <variants.txt> <out gamedb.inc>
 
-For every game variant of the engines we know (supported or not) it writes
-the files that identify it (name and size, as in the AdvancedDetector
-tables), the gameid, title, platform, flags, the engine and, for variants
-the Amiga AGA port cannot run, the reason.  The converter uses it to find
-the game in a ZIP, pick the executable and give the drawer a real title.
+Per variant (supported or not): identifying files (name, size as in the
+AdvancedDetector tables), gameid, title, platform, demo flag, engine,
+executable, and why the AGA port can't run it, if so.  The converter uses
+it to find the game, pick the executable and title the drawer.
 
-variants.txt: one line per executable "<dir> <Executable> <set> <engine,engine,...> <data> <description>".
+variants.txt: "<dir> <Executable> <set> <engine,engine,...> <data> <description>" per executable.
 """
 import os
 import re
@@ -17,8 +16,8 @@ import sys
 
 SRC, GROUPS, OUT = sys.argv[1:4]
 
-# Engines (or subengines, from their #ifdef ENABLE_xxx blocks) that exist in
-# ScummVM but cannot run on the port, with the reason shown to the user.
+# engines and subengines (#ifdef ENABLE_xxx blocks) the port lacks, with the
+# reason the user gets
 UNSUPPORTED = {
     'sci32': '640x480 / 16-bit graphics',
     'agos2': '640x480 graphics (AGOS 2)',
@@ -97,7 +96,7 @@ UNSUPPORTED_GAMES = {
 
 
 def sci32_games():
-    """SCI games flagged isSci32 in ScummVM's gameIdStrToEnum (refused without ENABLE_SCI32)."""
+    """gameids flagged isSci32 in gameIdStrToEnum (refused without ENABLE_SCI32)."""
     path = os.path.join(SRC, 'engines', 'sci', 'detection_internal.cpp')
     if not os.path.exists(path):
         return set()
@@ -108,8 +107,8 @@ SCI32 = None
 
 
 def entry_reason(engine, gameid, block):
-    """Variants of supported games that need more than 320 pixels or 8 bit,
-    or that ScummVM itself does not run (ADGF_UNSUPPORTED, GAME_NOT_IMPLEMENTED)."""
+    """Reason for one variant: over 320 pixels or 8 bit, or not run by ScummVM
+    itself (ADGF_UNSUPPORTED, GAME_NOT_IMPLEMENTED)."""
     global SCI32
     if 'ADGF_UNSUPPORTED' in block or 'GAME_NOT_IMPLEMENTED' in block:
         return 'version not supported by ScummVM itself'
@@ -199,7 +198,7 @@ def split_args(s):
 
 
 def expand_macros(text):
-    """Expands the function-like macros defined in the file itself (e.g. AGI's GAME_PS, FANMADE)."""
+    """Function-like macros defined in the same file (AGI's GAME_PS, FANMADE, ...)."""
     macros = {}
     for m in DEFINE.finditer(text):
         body = m.group(3).replace('\\\n', ' ')
@@ -276,7 +275,7 @@ def main():
         if len(parts) >= 4 and not parts[0].startswith('#'):
             for e in parts[3].split(','):
                 exe_of.setdefault(e, parts[1])
-    # SCUMM has its own detection (index files), handled by the converter
+    # SCUMM: found by its index files in the converter itself
     engines = sorted((set(exe_of) | set(UNSUPPORTED)) - {'scumm', 'scumm_7_8'})
     rows, files_out, titles_all = [], [], {}
     for e in engines:

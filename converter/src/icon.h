@@ -13,17 +13,12 @@
 
 namespace conv {
 
-/**
- * Workbench icons (.info, struct DiskObject as stored by icon.library):
- * 2 bitplanes, Workbench 2/3 palette (grey, black, white, blue).
- */
+// .info files, struct DiskObject as icon.library stores it.
+// 2 bitplanes, WB 2/3 palette: grey, black, white, blue.
 enum class IconKind { Disk, Drawer, Tool, Project };
 
-/**
- * defaultTool: for projects, the program Workbench starts with the project
- * as argument (e.g. "ScummVM:ScummVM-v7"); ScummVM then plays the game in
- * the drawer of the icon.
- */
+// defaultTool: what Workbench runs with a project icon as argument
+// ("ScummVM:ScummVM-v7"); ScummVM then plays the game in the icon's drawer.
 Bytes makeIcon(IconKind kind, const std::string &defaultTool = std::string(),
 			   const std::vector<std::string> &toolTypes = std::vector<std::string>());
 

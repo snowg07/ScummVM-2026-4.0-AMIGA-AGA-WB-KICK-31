@@ -16,7 +16,7 @@ namespace conv {
 namespace {
 
 struct GameDbFile {
-	const char *name;	// lower case, may contain '/' (file in a subfolder of the game)
+	const char *name;	// lower case, may include a subfolder
 	int size;			// -1: any
 };
 
@@ -40,7 +40,7 @@ struct GameDbEngine {
 
 const size_t kNumGames = sizeof(kGameDb) / sizeof(kGameDb[0]);
 
-/** Files of the input by folder (all lower case). */
+// input files by folder, all lower case
 struct DirIndex {
 	std::map<std::string, std::map<std::string, uint64_t>> files;	// folder -> name -> size
 	std::map<std::string, std::string> realDir;						// folder -> path as in the input
@@ -65,7 +65,7 @@ std::string joinLower(const std::string &dir, const std::string &rel) {
 	return dir.empty() ? rel : dir + "/" + rel;
 }
 
-/** Size of <dir>/<rel> (rel may contain '/'), or -1 when missing. */
+// size of dir/rel, -1 if missing
 int64_t lookup(const DirIndex &idx, const std::string &dir, const std::string &rel) {
 	const std::string full = joinLower(dir, rel);
 	const auto d = idx.files.find(dirName(full));
@@ -79,7 +79,7 @@ size_t depthOf(const std::string &dir) {
 	return dir.empty() ? 0 : 1 + std::count(dir.begin(), dir.end(), '/');
 }
 
-/** Distinctive file name -> engine (names that only one engine's detection uses). */
+// file names only one engine's detection uses -> that engine
 const std::map<std::string, std::string> &distinctiveNames() {
 	static std::map<std::string, std::string> names;
 	if (names.empty()) {
@@ -98,7 +98,6 @@ const std::map<std::string, std::string> &distinctiveNames() {
 	return names;
 }
 
-/** How many file names distinctive of an engine a folder holds. */
 int distinctiveCount(const DirIndex &idx, const std::string &dir, const std::string &engine) {
 	const auto d = idx.files.find(dir);
 	if (d == idx.files.end())
@@ -162,7 +161,7 @@ std::vector<std::string> engineDataFiles(const std::string &engine) {
 bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 	const DirIndex idx = buildIndex(entries);
 
-	// 1. Known variants: every file of the entry present, with its size when given
+	// 1. known variants: all files of the entry present, sizes matching when given
 	struct Candidate {
 		size_t entry;
 		std::string dir;
@@ -175,13 +174,13 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 		const auto dirs = idx.dirsOf.find(baseName(first));
 		if (dirs == idx.dirsOf.end())
 			continue;
-		// one file without size (Mohawk "outline", Composer "book.ini"...) is too common a name to refuse a game for
+		// one file without size (Mohawk "outline", Composer "book.ini") is too common to refuse a game over
 		const bool weak = e.numFiles < 2 && kGameDbFiles[e.firstFile].size < 0;
 		if (weak && e.unsupported[0])
 			continue;
 		std::set<std::string> tried;
 		for (const std::string &d : dirs->second) {
-			// the folder of the game, when the first file is in a subfolder of it
+			// first file in a subfolder: step back up to the game folder
 			std::string base = d;
 			const std::string sub = dirName(first);
 			if (!sub.empty()) {
@@ -209,7 +208,7 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 		}
 	}
 	if (!found.empty()) {
-		// the most specific match; then the shallowest folder; then a supported variant
+		// best score, then shallowest folder, then supported before unsupported
 		std::stable_sort(found.begin(), found.end(), [](const Candidate &a, const Candidate &b) {
 			if (a.score != b.score)
 				return a.score > b.score;
@@ -217,8 +216,8 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 				return depthOf(a.dir) < depthOf(b.dir);
 			return !kGameDb[a.entry].unsupported[0] && kGameDb[b.entry].unsupported[0];
 		});
-		// equal matches of different engines (the Scalpel demo also holds the logo tsage plays):
-		// the engine with more of its own file names in the folder
+		// tie between engines (the Scalpel demo also has the logo tsage plays):
+		// take the one with more of its own file names in the folder
 		const std::string topDir = found.front().dir;
 		const int topScore = found.front().score;
 		size_t pick = 0;
@@ -240,7 +239,7 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 						e.unsupported + ".");
 		fill(match, e, idx, best.dir);
 		match.weak = best.score <= 10;	// one file, without size
-		// several games of the engine share the best score (e.g. AGI "logdir" without size): only the engine is sure
+		// several games of the engine tie (AGI "logdir" without size): only the engine is sure
 		for (size_t k = 0; k < found.size() && found[k].score == topScore && found[k].dir == topDir; k++) {
 			const GameDbEntry &o = kGameDb[found[k].entry];
 			if (std::string(o.engine) == e.engine && std::string(o.gameId) != e.gameId) {
@@ -253,7 +252,7 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 		return true;
 	}
 
-	// 2. Engines without detection tables
+	// 2. no detection tables (Beneath a Steel Sky)
 	for (const auto &kv : idx.files) {
 		if (kv.second.count("sky.dnr") && kv.second.count("sky.dsk")) {
 			match = GameMatch();
@@ -267,7 +266,7 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 		}
 	}
 
-	// 3. Unknown variant: file names that only one engine uses
+	// 3. unknown variant: guess from names only one engine uses
 	const auto &names = distinctiveNames();
 	std::string bestEngine, bestDir;
 	int bestCount = 0;
@@ -289,7 +288,7 @@ bool findGame(const std::vector<SourceEntry> &entries, GameMatch &match) {
 		return false;
 	const std::string exe = executableForEngine(bestEngine);
 	if (exe.empty() && bestCount < 2)
-		return false;	// one file name of an engine the port lacks: more likely an unknown game
+		return false;	// a lone name from an engine the port lacks, more likely some other game
 	if (exe.empty()) {
 		const std::string reason = reasonForEngine(bestEngine);
 		throw Error("This game uses ScummVM's \"" + bestEngine + "\" engine" + (reason.empty() ? "" : " (" + reason + ")") +

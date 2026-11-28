@@ -5,8 +5,8 @@
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  *
- * The lh5 encoder follows the structure of ar002 by Haruhiko Okumura
- * (public domain), the program the -lh5- format comes from.
+ * lh5 encoder modelled on Haruhiko Okumura's ar002 (public domain), where
+ * the -lh5- format comes from.
  */
 
 #include "lha.h"
@@ -66,7 +66,7 @@ private:
 	Bytes _out;
 };
 
-/** Huffman tree builder of ar002 (maketree.c): lengths limited to 16 bits, canonical codes. */
+// maketree.c from ar002: lengths capped at 16 bits, canonical codes
 class TreeMaker {
 public:
 	// freq must have room for 2 * n - 1 entries
@@ -182,7 +182,7 @@ public:
 		memset(_pFreq, 0, sizeof(_pFreq));
 	}
 
-	/** 'read' fills a buffer and returns 0 at the end. */
+	// 'read' returns 0 at EOF
 	void run(const std::function<size_t(uint8_t *, size_t)> &read) {
 		const size_t BUF = 1 << 20;
 		std::vector<uint8_t> buf(BUF + DICSIZ + MAXMATCH);
@@ -229,7 +229,7 @@ public:
 			if (cur >= end)
 				break;
 
-			// Longest match within the window (greedy, bounded chain)
+			// greedy longest match, chain walk capped at MAX_CHAIN
 			int bestLen = 0;
 			uint64_t bestPos = 0;
 			const int maxLen = (int)std::min<uint64_t>(MAXMATCH, end - cur);
@@ -476,18 +476,18 @@ void LhaWriter::writeEntry(const std::string &path, const char *method, uint64_t
 	if (name.size() > 230)
 		throw Error("Name too long for LHA: " + path);
 
-	// Extended header 0x02: directory, '/' -> 0xFF
+	// ext header 0x02 = directory name, '/' becomes 0xFF
 	Bytes ext;
 	if (!dir.empty()) {
 		std::string d = dir + "/";
 		for (char &c : d)
 			if (c == '/')
 				c = (char)0xFF;
-		// [type][data][size of the next extended header]; its own size
-		// (1 + data + 2) is stored in the base header
+		// [type][data][next header size]; the size of this first one (1 + data + 2)
+		// goes in the base header
 		ext.push_back(0x02);
 		ext.insert(ext.end(), d.begin(), d.end());
-		put16le(ext, 0);	// no further extended header
+		put16le(ext, 0);	// no next header
 	}
 	const uint16_t extSize = ext.empty() ? 0 : (uint16_t)ext.size();
 
@@ -503,7 +503,7 @@ void LhaWriter::writeEntry(const std::string &path, const char *method, uint64_t
 	h.push_back((uint8_t)name.size());
 	h.insert(h.end(), name.begin(), name.end());
 	put16le(h, crc);
-	h.push_back('A');	// Amiga
+	h.push_back('A');	// OS id: Amiga
 	put16le(h, extSize);
 	h[0] = (uint8_t)(h.size() - 2);
 	uint8_t sum = 0;

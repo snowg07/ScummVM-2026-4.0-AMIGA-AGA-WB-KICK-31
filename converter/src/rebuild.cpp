@@ -53,7 +53,7 @@ int rebuildQueen(RandomAccess &in, const std::string &outPath, const Reporter &r
 	File out(outPath, "wb");
 	header[12] = 0;		// no compression
 	out.write(header, sizeof(header));
-	out.write(table);	// rewritten at the end with the new offsets and sizes
+	out.write(table);	// placeholder, rewritten at the end with the new offsets/sizes
 	uint64_t pos = tableEnd;
 	int sounds = 0;
 	for (unsigned i = 0; i < count; i++) {
