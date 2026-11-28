@@ -24,6 +24,8 @@ Drop the ZIP with the game (data files, audio, everything) on the window and you
 ## Usage
 On Windows just run `ScummVM-AGA-Converter.exe`: drag the ZIP into the window (or onto the exe, or use "Browse..."), pick the output folder and the formats (standalone is off by default) and press "Convert".
 
+Windows SmartScreen may warn about the exe the first time, because it is new and not code-signed: click "More info" and then "Run anyway". The program is built from the sources in this repository (see Building).
+
 Command line, Windows or Linux:
 ```
 ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
@@ -37,6 +39,8 @@ scummvm-aga-conv             <game.zip|folder> --detect
 ./build.sh <ScummVM-AGA folder> [output folder]
 ```
 The ScummVM-AGA folder is the package made by `../build.sh` (`work/dist/ScummVM-AGA`); it gets embedded in the program for the HDF and standalone outputs. Needs g++, `x86_64-w64-mingw32-g++` and zlib for both (`zlib1g-dev`, `libz-mingw-w64-dev`). Produces `ScummVM-AGA-Converter.exe` (static) and `scummvm-aga-conv`.
+
+The `Build Converter` workflow (`.github/workflows/build-converter.yml`) does the same on a clean GitHub runner, Amiga executables included, and keeps the exe as the run's artifact. It runs on every push to `main` that touches the code, or by hand from the Actions tab.
 
 `src/dist.cpp` builds `scummvm-aga-dist`, used by `../build.sh` to make the release LHA and the install floppies.
 

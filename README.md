@@ -29,6 +29,8 @@ Everything is on the Releases page:
 - `ScummVM-AGA-2026.4.0-<set>-ADF.zip`: add-on floppies for the other executables (Sierra 3, Fantasy 5, Europe 3, Misc 3, 90s 3, Ringworld 3, MADS 3), installed afterwards with the same Install-ScummVM
 - `ScummVM-AGA-Converter.exe`: the Converter, a single file
 
+Windows SmartScreen may warn about the Converter because it is new and not code-signed: click "More info" and then "Run anyway".
+
 ## Requirements
 - AGA chipset (A1200, A4000, CD32 with expansion)
 - 68020 or better, no FPU needed
@@ -45,6 +47,8 @@ Full Throttle and The Dig need more than 8 MB: only the Full Throttle demo runs 
 Output in `work/dist/`: the `ScummVM-AGA/` drawer (engine data in `data/`, sources in `Source/`), the `.lha` and the ADF zips. `TOOLCHAIN=/path/opt/m68k-amigaos` reuses a toolchain already extracted. The nine executables take about 15 minutes on 4 cores.
 
 Most of the code is built with `-Os`; only what runs per pixel, sample or frame gets `-O2` (see `amigaaga.mk`).
+
+The Converter is also built on GitHub by `.github/workflows/build-converter.yml` (Actions tab, artifact `ScummVM-AGA-Converter`).
 
 Releases are published by `.github/workflows/publish-release.yml`: push a branch `release/<name>` based on `main` with a `release-files/` folder containing `release.conf` (`TAG`, `TITLE`, `TARGET`, optionally `DELETE_RELEASES`, `DELETE_BRANCHES` and `DELETE_TAGS`; without `TAG` it only deletes), an optional `release-notes.md` and the files to attach. The branch is deleted afterwards.
 

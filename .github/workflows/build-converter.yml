@@ -1,0 +1,66 @@
+name: Build Converter
+
+# Builds the Windows Converter from this repository on a clean runner and
+# keeps it as the run's artifact "ScummVM-AGA-Converter". The Converter
+# carries the Amiga executables, so they are built here first, but only
+# the Converter comes out.
+# Runs on every push to main that touches the code, or by hand from the
+# Actions tab (Run workflow).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/workflows/publish-release.yml'
+
+permissions:
+  contents: read
+
+env:
+  # amigadev/crosstools:m68k-amigaos, pinned to the image used for the releases
+  TOOLCHAIN_IMAGE: amigadev/crosstools@sha256:33c00ca1af50b4ba7f25b6a6321781a6674da922f416183fd74582119cbee617
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64 libz-mingw-w64-dev zlib1g-dev unzip
+          x86_64-w64-mingw32-g++ --version | head -n 1
+
+      - name: Toolchain cache
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: work/toolchain
+          key: m68k-amigaos-${{ env.TOOLCHAIN_IMAGE }}
+
+      - name: Toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: IMAGE="$TOOLCHAIN_IMAGE" ./toolchain.sh work
+
+      - name: Amiga executables (embedded in the Converter)
+        run: ./build.sh work
+
+      - name: Converter
+        run: ./converter/build.sh work/dist/ScummVM-AGA work/conv
+
+      - name: Checksum
+        run: |
+          mkdir out
+          cp work/conv/ScummVM-AGA-Converter.exe out/
+          sha256sum out/ScummVM-AGA-Converter.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScummVM-AGA-Converter
+          path: out/
+          if-no-files-found: error

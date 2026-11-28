@@ -5,12 +5,13 @@
 # Linux (tested on Ubuntu 24.04).
 #
 # usage: ./toolchain.sh [WORKDIR]     (default ./work)
+# IMAGE=<image@sha256:...> picks another or a pinned image.
 # needs a running docker daemon and python3
 # gives WORKDIR/toolchain/opt/m68k-amigaos/bin/m68k-amigaos-g++
 set -euo pipefail
 
 WORK=$(realpath -m "${1:-./work}")
-IMAGE=amigadev/crosstools:m68k-amigaos
+IMAGE=${IMAGE:-amigadev/crosstools:m68k-amigaos}
 DEST="$WORK/toolchain"
 
 if [ -x "$DEST/opt/m68k-amigaos/bin/m68k-amigaos-g++" ]; then
@@ -21,7 +22,10 @@ fi
 mkdir -p "$WORK/image" "$DEST"
 docker info >/dev/null 2>&1 || { echo "The Docker daemon is not running (try: sudo dockerd &)"; exit 1; }
 docker pull "$IMAGE"
-docker save "$IMAGE" -o "$WORK/image/image.tar"
+# saved through a local tag, so that a pinned image@digest works too
+docker tag "$IMAGE" scummvm-aga-toolchain:tmp
+docker save scummvm-aga-toolchain:tmp -o "$WORK/image/image.tar"
+docker rmi scummvm-aga-toolchain:tmp >/dev/null
 tar -xf "$WORK/image/image.tar" -C "$WORK/image"
 
 # all layers in manifest order, only opt/m68k-amigaos out of each
