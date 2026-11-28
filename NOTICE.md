@@ -43,6 +43,9 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `engines/dgds/decompress.h`
   - `engines/lure/sound.cpp`
 - SCUMM engine:
+  - `engines/scumm/dialogs.cpp`
+  - `engines/scumm/dialogs.h`
+  - `engines/scumm/gfx_gui.cpp`
   - `engines/scumm/module.mk`
   - `engines/scumm/saveload.cpp`
   - `engines/scumm/scumm.cpp`
@@ -58,6 +61,8 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `engines/scumm/smush/codec47.h`
   - `engines/scumm/smush/smush_player.cpp`
   - `engines/scumm/smush/smush_player.h`
+- graphics:
+  - `graphics/scaler/thumbnail_intern.cpp`
 
 The modifications in the code are marked by "AmigaOS 3 AGA port" comments and, in most cases, enclosed in `#ifdef AMIGAAGA`.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.4.0-aga4 (2026-11-28)
+- SCUMM games: the game's own menu (F5) took up to a minute to appear on a 68020, long enough to look like a freeze. Two causes: the save thumbnail, scaled down with software floating point, and the ScummVM GUI theme, loaded just to read the menu texts. Now the menu opens in a couple of seconds.
+- Saved games no longer have a thumbnail picture. Older saves still load.
+
 ## 2026.4.0-aga3 (2026-11-28)
 - Fixed some comments and docs.
 

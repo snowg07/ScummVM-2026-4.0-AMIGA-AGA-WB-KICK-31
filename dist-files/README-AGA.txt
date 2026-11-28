@@ -134,6 +134,8 @@ Configuration and saved games are kept in the program's drawer:
 All the executables share the same configuration and saved games: the
 launcher of each one also shows the games of the others, which, however,
 only start with their own executable.
+Saved games have no thumbnail picture: making one took tens of seconds
+on a 68020.
 
 
 CONVERTER (WINDOWS)

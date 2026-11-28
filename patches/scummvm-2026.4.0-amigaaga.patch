@@ -535,6 +535,195 @@ index e236be2f..ea0ef303 100644
  		_driver = _mt32Driver = new MidiDriver_MT32GM(MT_MT32);
  	} else {
  		_driver = new MidiDriver_ADLIB_Lure();
+diff --git a/engines/scumm/dialogs.cpp b/engines/scumm/dialogs.cpp
+index 7fb9ea52..67162997 100644
+--- a/engines/scumm/dialogs.cpp
++++ b/engines/scumm/dialogs.cpp
+@@ -445,44 +445,44 @@ void InfoDialog::reflowLayout() {
+ 	_text->setSize(_w, _h);
+ }
+ 
+-const char *InfoDialog::getPlainEngineString(int stringno, bool forceHardcodedString) {
++const char *InfoDialog::getPlainEngineString(ScummEngine *vm, int stringno, bool forceHardcodedString) {
+ 	const char *result = nullptr;
+ 
+ 	if (stringno == 0)
+ 		return nullptr;
+ 
+-	if (_vm->_game.version == 8) {
++	if (vm->_game.version == 8) {
+ 		assert(stringno - 1 < ARRAYSIZE(string_map_table_v8));
+ 		return string_map_table_v8[stringno - 1].string;
+-	} else if (_vm->_game.version == 7) {
++	} else if (vm->_game.version == 7) {
+ 		assert(stringno - 1 < ARRAYSIZE(string_map_table_v7));
+-		result = (const char *)_vm->getStringAddressVar(string_map_table_v7[stringno - 1].num);
++		result = (const char *)vm->getStringAddressVar(string_map_table_v7[stringno - 1].num);
+ 
+ 		if (!result) {
+ 			result = string_map_table_v7[stringno - 1].string;
+ 		}
+-	} else if (_vm->_game.version == 6) {
++	} else if (vm->_game.version == 6) {
+ 		assert(stringno - 1 < ARRAYSIZE(string_map_table_v6));
+-		result = (const char *)_vm->getStringAddressVar(string_map_table_v6[stringno - 1].num);
++		result = (const char *)vm->getStringAddressVar(string_map_table_v6[stringno - 1].num);
+ 
+ 		if (!result) {
+-			if (stringno >= 22 && stringno <= 27 && _vm->_game.id == GID_TENTACLE && _vm->enhancementEnabled(kEnhTextLocFixes) && strcmp(_vm->_game.variant, "Floppy")) {
+-				result = getStaticResString(_vm->_language, stringno - 1).string;
++			if (stringno >= 22 && stringno <= 27 && vm->_game.id == GID_TENTACLE && vm->enhancementEnabled(kEnhTextLocFixes) && strcmp(vm->_game.variant, "Floppy")) {
++				result = getStaticResString(vm, vm->_language, stringno - 1).string;
+ 			} else {
+ 				result = string_map_table_v6[stringno - 1].string;
+ 			}
+ 		}
+-	} else if (_vm->_game.version >= 3) {
+-		if (_vm->_game.platform == Common::kPlatformSegaCD)
+-			result = (const char *)_vm->getStringAddress(stringno);
++	} else if (vm->_game.version >= 3) {
++		if (vm->_game.platform == Common::kPlatformSegaCD)
++			result = (const char *)vm->getStringAddress(stringno);
+ 		else if (!forceHardcodedString)
+-			result = (const char *)_vm->getStringAddress(getStaticResString(_vm->_language, stringno - 1).num);
++			result = (const char *)vm->getStringAddress(getStaticResString(vm, vm->_language, stringno - 1).num);
+ 
+ 		if (!result) {
+-			result = getStaticResString(_vm->_language, stringno - 1).string;
++			result = getStaticResString(vm, vm->_language, stringno - 1).string;
+ 		}
+ 	} else {
+-		result = getStaticResString(_vm->_language, stringno - 1).string;
++		result = getStaticResString(vm, vm->_language, stringno - 1).string;
+ 	}
+ 
+ 	return result;
+@@ -587,7 +587,7 @@ const Common::U32String InfoDialog::queryResString(int stringno) {
+ 	return U32String(tmp, _vm->getDialogCodePage());
+ }
+ 
+-const ResString &InfoDialog::getStaticResString(Common::Language lang, int stringno) {
++const ResString &InfoDialog::getStaticResString(ScummEngine *vm, Common::Language lang, int stringno) {
+ 	// The string parts are only needed for v1/2. So we need to provide only the
+ 	// language varieties that exist for these. I have added the languages I found
+ 	// in scumm-md5.h. I guess we could actually ditch the first 3 lines...
+@@ -783,8 +783,8 @@ const ResString &InfoDialog::getStaticResString(Common::Language lang, int strin
+ 		}
+ 	};
+ 
+-	bool useHardcodedV3QuitPrompt = stringno == 5 && _vm->_game.version == 3 && _vm->_game.id != GID_LOOM;
+-	bool useFixedDottMenuStrings = stringno >= 21 && stringno <= 26 && _vm->_game.id == GID_TENTACLE;
++	bool useHardcodedV3QuitPrompt = stringno == 5 && vm->_game.version == 3 && vm->_game.id != GID_LOOM;
++	bool useFixedDottMenuStrings = stringno >= 21 && stringno <= 26 && vm->_game.id == GID_TENTACLE;
+ 
+ 	// I have added the languages I found in scumm-md5.h for v1/2 games...
+ 	int langIndex = 0;
+@@ -841,7 +841,7 @@ const ResString &InfoDialog::getStaticResString(Common::Language lang, int strin
+ 	// If it can be verified that other languages have different strings for this game
+ 	// we can refactor strMap1 to contain both a MM string and a ZAK string; but with
+ 	// currently only one language doing this, it seems overkill...
+-	if (_vm->_game.version == 2 && _vm->_game.id == GID_ZAK && langIndex == 3) {
++	if (vm->_game.version == 2 && vm->_game.id == GID_ZAK && langIndex == 3) {
+ 		if (stringno == 3) {
+ 			static const ResString altStr = {4, "PAUSE - Premere SPACE per continuare."};
+ 			return altStr;
+diff --git a/engines/scumm/dialogs.h b/engines/scumm/dialogs.h
+index 6865310d..f8bae181 100644
+--- a/engines/scumm/dialogs.h
++++ b/engines/scumm/dialogs.h
+@@ -96,13 +96,22 @@ public:
+ 	}
+ 
+ 	void reflowLayout() override;
+-	const char *getPlainEngineString(int stringno, bool forceHardcodedString = false);
++	const char *getPlainEngineString(int stringno, bool forceHardcodedString = false) {
++		return getPlainEngineString(_vm, stringno, forceHardcodedString);
++	}
++	// AmigaOS 3 AGA port: no dialog needed. Building one just to read a string
++	// started the whole GUI and loaded its theme, ~25 s on a 68020 at the
++	// first F5 (see getGUIString()).
++	static const char *getPlainEngineString(ScummEngine *vm, int stringno, bool forceHardcodedString = false);
+ 
+ protected:
+ 	// Query a string from the resources
+ 	const U32String queryResString(int stringno);
+ 	// Query hard coded string (copied over from the executable)
+-	const ResString &getStaticResString(Common::Language lang, int stringno);
++	const ResString &getStaticResString(Common::Language lang, int stringno) {
++		return getStaticResString(_vm, lang, stringno);
++	}
++	static const ResString &getStaticResString(ScummEngine *vm, Common::Language lang, int stringno);
+ };
+ 
+ /**
+diff --git a/engines/scumm/gfx_gui.cpp b/engines/scumm/gfx_gui.cpp
+index 133f6ec0..bbd0a6b9 100644
+--- a/engines/scumm/gfx_gui.cpp
++++ b/engines/scumm/gfx_gui.cpp
+@@ -1108,7 +1108,6 @@ void ScummEngine_v7::queryQuit(bool returnToLauncher) {
+ }
+ 
+ const char *ScummEngine_v8::getGUIString(int stringId) {
+-	InfoDialog d(this, 0);
+ 	int resStringId = -1;
+ 
+ 	switch (stringId) {
+@@ -1162,13 +1161,12 @@ const char *ScummEngine_v8::getGUIString(int stringId) {
+ 	}
+ 
+ 	if (resStringId > 0)
+-		return d.getPlainEngineString(resStringId);
++		return InfoDialog::getPlainEngineString(this, resStringId);
+ 	else
+ 		return _emptyMsg;
+ }
+ 
+ const char *ScummEngine_v7::getGUIString(int stringId) {
+-	InfoDialog d(this, 0);
+ 	int resStringId = -1;
+ 
+ 	switch (stringId) {
+@@ -1299,7 +1297,7 @@ const char *ScummEngine_v7::getGUIString(int stringId) {
+ 		break;
+ 	}
+ 
+-	const char *res =  (resStringId > 0) ? d.getPlainEngineString(resStringId) : _emptyMsg;
++	const char *res =  (resStringId > 0) ? InfoDialog::getPlainEngineString(this, resStringId) : _emptyMsg;
+ 
+ 	if (_game.id == GID_DIG && resStringId > 0) {
+ 		convertMessageToString((const byte*)res, _guiStringTransBuff, 512);
+@@ -4760,7 +4758,6 @@ void ScummEngine::getSliderString(int stringId, int value, char *sliderString, i
+ }
+ 
+ const char *ScummEngine_v6::getGUIString(int stringId) {
+-	InfoDialog d(this, 0);
+ 	int resStringId = -1;
+ 
+ 	switch (stringId) {
+@@ -4878,13 +4875,12 @@ const char *ScummEngine_v6::getGUIString(int stringId) {
+ 	}
+ 
+ 	if (resStringId > 0)
+-		return d.getPlainEngineString(resStringId);
++		return InfoDialog::getPlainEngineString(this, resStringId);
+ 	else
+ 		return _emptyMsg;
+ }
+ 
+ const char *ScummEngine::getGUIString(int stringId) {
+-	InfoDialog d(this, 0);
+ 	int resStringId = -1;
+ 	bool isSegaCD = _game.platform == Common::kPlatformSegaCD;
+ 	switch (stringId) {
+@@ -5056,7 +5052,7 @@ const char *ScummEngine::getGUIString(int stringId) {
+ 	}
+ 
+ 	if (resStringId > 0)
+-		return d.getPlainEngineString(resStringId, (_game.id == GID_INDY3) && stringId == gsQuitPrompt);
++		return InfoDialog::getPlainEngineString(this, resStringId, (_game.id == GID_INDY3) && stringId == gsQuitPrompt);
+ 	else
+ 		return _emptyMsg;
+ }
 diff --git a/engines/scumm/imuse_digi/dimuse_defs.h b/engines/scumm/imuse_digi/dimuse_defs.h
 index d0d900d1..768f7df0 100644
 --- a/engines/scumm/imuse_digi/dimuse_defs.h
@@ -1679,3 +1868,27 @@ index 0889ae37..1e2e96a8 100644
  	bool _updateNeeded;
  	bool _warpNeeded;
  	int _palDirtyMin, _palDirtyMax;
+diff --git a/graphics/scaler/thumbnail_intern.cpp b/graphics/scaler/thumbnail_intern.cpp
+index 11f20630..6c3d983b 100644
+--- a/graphics/scaler/thumbnail_intern.cpp
++++ b/graphics/scaler/thumbnail_intern.cpp
+@@ -232,12 +232,19 @@ static bool createThumbnail(Graphics::Surface &out, Graphics::Surface &in) {
+ bool createThumbnailFromScreen(Graphics::Surface *surf) {
+ 	assert(surf);
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: no save thumbnails. Grabbing and resampling the
++	// screen in soft-float took tens of seconds when saving or opening the
++	// SCUMM menu with F5. Saves without a thumbnail load fine.
++	return false;
++#else
+ 	Graphics::Surface screen;
+ 
+ 	if (!grabScreen565(&screen))
+ 		return false;
+ 
+ 	return createThumbnail(*surf, screen);
++#endif
+ }
+ 
+ bool createThumbnail(Graphics::Surface *surf, const uint8 *pixels, int w, int h, const uint8 *palette) {
