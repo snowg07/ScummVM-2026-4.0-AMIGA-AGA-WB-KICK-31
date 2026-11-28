@@ -1,12 +1,11 @@
 #!/bin/bash
-# Converts the CD audio tracks of a game (track01.ogg, track2.mp3, ...) into
-# uncompressed WAV files that the AGA port can play without decoding:
-# a 68020 without FPU cannot decode Ogg Vorbis/MP3/FLAC in real time.
+# CD audio tracks of a game (track01.ogg, track2.mp3, ...) to plain WAV, a
+# 68020 without FPU can't decode Vorbis/MP3/FLAC in real time.
 #
-# Usage: ogg2wav.sh <game directory> [rate] [bits]
-#   rate: 11025 (default, matches the Paula output) or 22050
-#   bits: 8 (default, unsigned, smallest) or 16
-# The original files are kept; trackNN.wav files are written next to them.
+# usage: ogg2wav.sh <game dir> [rate] [bits]
+#   rate  11025 (default, same as the Paula output) or 22050
+#   bits  8 (default, unsigned, smallest) or 16
+# needs ffmpeg.  Writes mono trackNN.wav next to the originals, which stay.
 set -euo pipefail
 DIR=${1:?game directory}
 RATE=${2:-11025}

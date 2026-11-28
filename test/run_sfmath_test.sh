@@ -1,6 +1,6 @@
 #!/bin/bash
-# Host test: the software IEEE single precision mul/div used to work around
-# the Kickstart 3.1 mathieeesingbas bug must match the host FPU bit for bit.
+# host test: the soft IEEE single mul/div (KS 3.1 mathieeesingbas bug
+# workaround) has to match the host FPU bit for bit
 set -euo pipefail
 HERE=$(dirname "$(realpath "$0")")
 TMP=$(mktemp -d)

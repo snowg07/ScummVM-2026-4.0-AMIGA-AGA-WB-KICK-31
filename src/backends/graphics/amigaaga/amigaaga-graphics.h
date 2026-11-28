@@ -29,18 +29,13 @@
 #include "graphics/pixelformat.h"
 #include "graphics/surface.h"
 
-/**
- * Graphics manager for AGA chipset Amigas (no RTG).
- *
- * One 8-bitplane LORES Intuition screen (320x256 PAL / 320x200 NTSC) is
- * opened for the whole session; games up to 320x256 are centred on it and
- * the GUI overlay covers it entirely. All drawing happens in chunky buffers
- * in fast RAM; dirty rectangles are composed (game or overlay + software
- * mouse cursor) into a chunky "screen" buffer and converted to planar on
- * updateScreen().
- *
- * The overlay is 1 byte per pixel in RGB332, shown through a fixed
- * 256 colour palette.
+/*
+ * AGA, no RTG. One 8 plane LORES screen (320x256 PAL, 320x200 NTSC) for the
+ * whole session, games up to 320x256 centred on it, GUI overlay full screen.
+ * All drawing is chunky in fast RAM. In updateScreen() dirty tiles are c2p'd
+ * straight from the game buffer, or composed first (overlay, soft cursor)
+ * into the chunky screen copy.
+ * Overlay is 8 bit RGB332 through a fixed palette.
  */
 class AmigaAGAGraphicsManager : public GraphicsManager {
 public:
@@ -89,13 +84,13 @@ public:
 						const Graphics::PixelFormat *format, const byte *mask, frac_t scaleX, frac_t scaleY) override;
 	void setCursorPalette(const byte *colors, uint start, uint num) override {}
 
-	// Interface for the event source
+	// for the event source
 
-	/** The Intuition window (struct Window *) receiving the input events. */
+	// struct Window *, the one with the IDCMP port
 	void *getWindow() const { return _window; }
-	/** Moves the mouse by a relative amount (in screen pixels). */
+	// relative, in screen pixels
 	void moveMouse(int dx, int dy);
-	/** Mouse position in the current coordinate space (game or overlay). */
+	// game or overlay coordinates, whichever is up
 	Common::Point getMousePosition() const;
 
 private:
@@ -113,7 +108,7 @@ private:
 	void loadHardwarePalette();
 	void updateGameToOverlayColors();
 
-	// Intuition / graphics objects (opaque here to keep NDK headers out)
+	// void * keeps the NDK headers out of here
 	void *_screen = nullptr;	// struct Screen *
 	void *_window = nullptr;	// struct Window *
 	uint16 *_blankPointer = nullptr;	// chip RAM sprite data
@@ -122,7 +117,7 @@ private:
 	int _screenWidth = 320;
 	int _screenHeight = 256;
 
-	// Chunky buffers (fast RAM)
+	// chunky, fast RAM
 	Graphics::Surface _chunkyScreen;	// what is on screen
 	Graphics::Surface _gameScreen;		// CLUT8 game frame buffer
 	Graphics::Surface _overlay;			// RGB332 GUI overlay
@@ -132,20 +127,19 @@ private:
 	int _shakeX = 0;
 	int _shakeY = 0;
 
-	// Pending size change (transactions)
+	// size change pending in a transaction
 	bool _inTransaction = false;
 	uint _pendingWidth = 0;
 	uint _pendingHeight = 0;
 	int _screenChangeID = 0;
 
-	// Palettes
 	byte _gamePalette[256 * 3];
 	byte _overlayPalette[256 * 3];
 	byte _gameToOverlay[256];	// game colour index -> nearest RGB332 value
 	bool _paletteDirty = true;
 	bool _overlayVisible = false;
 
-	// Mouse cursor (software sprite)
+	// software cursor
 	Common::Array<byte> _cursorData;
 	int _cursorW = 0;
 	int _cursorH = 0;
@@ -158,8 +152,8 @@ private:
 	int _mouseY = 0;
 	Common::Rect _lastCursorRect;
 
-	// Dirty tiles (32 x 8 pixels, the c2p granularity) in screen coordinates:
-	// unlike a rectangle list this never overflows into full screen updates
+	// dirty tiles, 32x8 = c2p granularity, screen coords. A rect list would
+	// overflow into full screen updates, this can't.
 	enum { kTileW = 32, kTileH = 8, kMaxTileCols = 320 / kTileW, kMaxTileRows = 256 / kTileH };
 	byte _dirtyTiles[kMaxTileRows][kMaxTileCols];
 	bool _anyDirty = false;

@@ -25,21 +25,19 @@
 
 #include "common/scummsys.h"
 
-/**
- * Statistical profiler for real/emulated Amigas: a vertical blank interrupt
- * server samples the program counter of the interrupted code (50/60 Hz).
- * Samples are appended to PROGDIR:profile.bin (big endian longs); the run
- * time address of main() is written first so that the host can map the
- * samples onto the symbols of the unstripped executable
- * (tools/profile.py).
+/*
+ * PC sampling profiler, real or emulated Amiga. A VERTB server grabs the
+ * interrupted PC at 50/60 Hz. PROGDIR:profile.bin gets big endian longs,
+ * "PROF" and &main first so tools/profile.py can map the samples onto the
+ * unstripped binary.
  */
 namespace AmigaAGA {
 
 void profilerStart();
 void profilerStop();
-/** Writes the samples collected so far (call from the main loop). */
+// writes out new samples, main task only (stdio)
 void profilerFlush();
-/** Number of samples taken so far (to correlate with the trace log). */
+// sample count, printed in the trace log to line the two up
 uint32 profilerSampleCount();
 
 } // End of namespace AmigaAGA

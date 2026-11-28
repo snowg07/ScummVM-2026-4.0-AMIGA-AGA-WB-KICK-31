@@ -27,25 +27,16 @@
 
 namespace AmigaAGA {
 
-/**
- * Chunky-to-planar conversion for 8 separate (non-interleaved) bitplanes.
- *
- * Converts the rectangle [x, x + w) x [y, y + h) of an 8-bit chunky buffer
- * into the bitplanes. @p x and @p w must be multiples of 32; the chunky
- * buffer uses the same coordinates as the bitplanes.
- *
- * @param chunky       top-left of the chunky buffer (pixel 0,0)
- * @param chunkyPitch  bytes per chunky row
- * @param planes       the 8 bitplane pointers (plane 0 = least significant bit)
- * @param bytesPerRow  bytes per bitplane row
+/*
+ * c2p of [x, x+w) x [y, y+h) into 8 bitplanes, x and w multiples of 32.
+ * chunky is pixel 0,0 of a buffer laid out like the planes, planes[0] is
+ * the lsb plane, bytesPerRow is per plane row.
  */
 void c2pRect(const byte *chunky, int chunkyPitch, byte *const planes[8], int bytesPerRow,
 			 int x, int y, int w, int h);
 
-/**
- * Same as c2pRect(), but @p src points to the first pixel of the rectangle
- * in any chunky buffer (e.g. directly in the game screen).
- */
+// like c2pRect(), but src is the rect's first pixel in any chunky buffer
+// (the game screen, say)
 void c2pBlock(const byte *src, int srcPitch, byte *const planes[8], int bytesPerRow,
 			  int x, int y, int w, int h);
 

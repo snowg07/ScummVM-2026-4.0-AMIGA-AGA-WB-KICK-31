@@ -23,16 +23,15 @@
 /*
  * memcpy/memmove/memset for the AmigaOS 3 AGA port (68020+).
  *
- * libnix implements memcpy() as a call to exec's CopyMem() for every size:
- * profiling SMUSH movies (Full Throttle) showed 15% of the CPU time there.
- * These versions copy 32 bits at a time after aligning the destination
- * (68020+ CPUs allow unaligned longword reads), unrolled 8 times. They
- * replace libnix's symbols at link time, like dlmalloc does for malloc.
+ * libnix's memcpy() calls exec CopyMem() for any size, that was 15% of the
+ * CPU in Full Throttle's SMUSH movies. Here dst gets aligned, then longs,
+ * unrolled x8 (misaligned long reads are fine on 020+). Overrides libnix at
+ * link time, same trick as dlmalloc.
  */
 
 #if defined(__amigaos3__)
 
-// Keep GCC from turning these loops back into memcpy/memset calls
+// else GCC turns these loops into memcpy/memset calls, i.e. into themselves
 #pragma GCC optimize ("no-tree-loop-distribute-patterns")
 
 #include <stddef.h>
@@ -43,7 +42,6 @@ typedef uint8_t u8;
 
 static inline void copyForward(u8 *d, const u8 *s, size_t n) {
 	if (n >= 16) {
-		// Align the destination to 4 bytes
 		while (((uintptr_t)d & 3) != 0) {
 			*d++ = *s++;
 			--n;

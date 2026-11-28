@@ -20,23 +20,19 @@
  */
 
 /*
- * Per-game defaults chosen when an engine starts (OSystem::engineInit()).
+ * Per-game defaults, set from OSystem::engineInit().
  *
- * The backend sets music_driver=null globally: the AdLib (OPL) emulation is
- * far too heavy for a 14 MHz 68020. But "null" also silences the cheap
- * music paths of some engines, which only open them through the MIDI device
- * selection (AGI even loses its sound effects). Here each engine gets the
- * cheapest device that still plays its music: the Amiga/Paula drivers of
- * the Amiga versions, the PCjr or PC speaker square waves of the PC ones.
+ * music_driver=null is the global default, OPL emulation is way too slow on
+ * a 14 MHz 68020. But null also kills the cheap music of engines that only
+ * open it through the MIDI device selection (AGI even loses its sfx), so
+ * those get the cheapest device that still plays: Amiga/Paula drivers for
+ * Amiga versions, PCjr or PC speaker square waves for PC ones.
+ * Written to the transient domain (cleared after each game), and only if the
+ * user picked nothing (cmdline, game options, global other than null/auto).
+ * amiga_music_defaults=false in scummvm.ini turns it off.
  *
- * The value goes in the transient domain, which is cleared after each game,
- * and only when the user did not choose a driver (command line, game
- * options, or a global value other than null/auto).
- * amiga_music_defaults=false in scummvm.ini turns this off.
- *
- * The screen is at most 320 pixels wide: the SCI hi-res fonts and
- * graphics of the Mac and Windows versions (640x400) are turned off unless
- * the game's options ask for them.
+ * Screen is 320 wide max, so SCI Mac/Win hi-res (640x400) is off too unless
+ * the game options want it.
  */
 
 #include "common/scummsys.h"
@@ -55,23 +51,23 @@ namespace AmigaAGA {
 
 namespace {
 
-/** Cheapest music device that still plays music, or nullptr to keep the global choice. */
+// nullptr keeps the global setting
 const char *musicDriverFor(const Common::String &engine, const Common::String &gameId, Common::Platform platform) {
 	const bool amigaLike = platform == Common::kPlatformAmiga || platform == Common::kPlatformMacintosh;
 
 	if (engine == "agi") {
-		// Apple II/IIgs/CoCo3 ignore the device; DOS AGIv1 is forced to PCjr
+		// Apple II/IIgs/CoCo3 ignore it, DOS AGIv1 is forced to PCjr anyway
 		if (platform == Common::kPlatformAmiga)
 			return "amiga";		// SOUND_EMU_AMIGA (sampled instruments)
-		return "pcjr";			// SOUND_EMU_PCJR: 3 square waves + noise
+		return "pcjr";			// SOUND_EMU_PCJR, 3 squares + noise
 	}
 	if (engine == "sci") {
-		// The Amiga/Mac sample drivers are reached through MT_ADLIB
-		// (engines/sci/sound/music.cpp), no OPL emulation involved
+		// Amiga/Mac sample drivers hang off MT_ADLIB (sci/sound/music.cpp),
+		// no OPL emulation involved
 		return amigaLike ? "adlib" : "pcjr";
 	}
 	if (engine == "dgds") {
-		// Never pcspk: dgds/sound/music.cpp treats it as an error
+		// not pcspk, dgds/sound/music.cpp errors out on it
 		return amigaLike ? "adlib" : nullptr;
 	}
 	if (engine == "gob") {
@@ -90,7 +86,7 @@ const char *musicDriverFor(const Common::String &engine, const Common::String &g
 	return nullptr;
 }
 
-/** A value of the user (command line or game options) for 'key'. */
+// set on the command line or in the game options?
 bool userSet(const char *key, const Common::String &domain) {
 	return ConfMan.hasKey(key, Common::ConfigManager::kTransientDomain) || ConfMan.hasKey(key, domain);
 }
@@ -100,10 +96,9 @@ void applyMusicDefault(const Common::String &domain, const Common::String &engin
 	ConfMan.registerDefault("amiga_music_defaults", true);
 	if (!ConfMan.getBool("amiga_music_defaults"))
 		return;
-	// A choice of the user wins: command line, game options, global options.
-	// "null" and "auto" in the game's domain do not count: earlier versions
-	// of this port wrote the global "null" there when a game was started
-	// with --auto-detect (amiga_music_defaults=false turns all this off).
+	// user's choice wins (cmdline, game, global). null/auto in the game domain
+	// don't count, older builds of this port wrote the global null there on
+	// --auto-detect
 	if (ConfMan.hasKey("music_driver", Common::ConfigManager::kTransientDomain))
 		return;
 	if (ConfMan.hasKey("music_driver", domain)) {
@@ -120,9 +115,9 @@ void applyMusicDefault(const Common::String &domain, const Common::String &engin
 	if (!driver)
 		return;
 	ConfMan.set("music_driver", driver, Common::ConfigManager::kTransientDomain);
-	// SCI and DGDS reach their Amiga/Mac sample drivers through an AdLib device, which
-	// only exists with an OPL emulator selected; those drivers never create
-	// one, so nothing is emulated (opl_driver=null hides the AdLib device)
+	// SCI/DGDS get to the Amiga/Mac sample drivers via the AdLib device, and
+	// that one only shows up with an OPL emulator selected (null hides it).
+	// Those drivers never create an OPL, nothing actually gets emulated.
 	if ((engine == "sci" || engine == "dgds") && Common::String(driver) == "adlib" && !userSet("opl_driver", domain))
 		ConfMan.set("opl_driver", "mame", Common::ConfigManager::kTransientDomain);
 	amigaAGATrace("game defaults: %s/%s (%s): music_driver=%s", engine.c_str(), gameId.c_str(),

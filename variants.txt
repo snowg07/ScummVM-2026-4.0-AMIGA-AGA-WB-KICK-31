@@ -1,10 +1,9 @@
-# Executables of ScummVM-AGA, one per line:
-#   <build dir> <executable> <floppy set> <engines for configure --enable-engine> <files in data/ or -> <description>
-# Each one holds at most ~1.5 MB of engines (the common core is ~2.35 MB), so that it
-# stays near 4 MB and leaves room for the games in 8 MB of Fast RAM.
-# The "base" floppy set holds ScummVM-AGA itself; every other set is an add-on
-# installed into the same drawer.
-# Used by build.sh, by converter/tools/gen_gamedb.py and by scummvm-aga-dist.
+# ScummVM-AGA executables, one per line:
+#   <build dir> <executable> <floppy set> <engines for --enable-engine> <data/ files, comma separated, or -> <description>
+# max ~1.5 MB of engines each on top of the ~2.35 MB core, so an exe stays
+# near 4 MB and the games still fit in 8 MB Fast RAM.
+# set "base" = the ScummVM-AGA floppies, any other set is an add-on for the same drawer
+# read by build.sh, converter/tools/gen_gamedb.py and scummvm-aga-dist
 aga       ScummVM           base      scumm                                                               -                         LucasArts: SCUMM v0-v6, from Maniac Mansion to Day of the Tentacle and Sam & Max
 v7        ScummVM-v7        base      scumm,scumm_7_8                                                     -                         LucasArts: also Full Throttle and The Dig
 sierra    ScummVM-Sierra    Sierra    sci,dgds,agi                                                        -                         Sierra: King's Quest, Space Quest, Leisure Suit Larry, Police Quest, Quest for Glory, Laura Bow, EcoQuest and others (AGI and SCI up to SCI1.1); Dynamix (Rise of the Dragon, Heart of China, Willy Beamish)

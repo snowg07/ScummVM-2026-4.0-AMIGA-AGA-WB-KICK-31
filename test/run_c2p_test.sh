@@ -1,7 +1,6 @@
 #!/bin/bash
-# Host unit test of the C chunky-to-planar converter (see c2p_test.cpp).
-# The backend header is replaced by a stub so that the file builds without
-# the ScummVM tree.
+# host test of the C c2p (c2p_test.cpp), needs only g++.
+# stub header, so no ScummVM tree needed
 set -euo pipefail
 HERE=$(dirname "$(realpath "$0")")
 TMP=$(mktemp -d)

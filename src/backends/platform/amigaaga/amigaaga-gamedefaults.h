@@ -24,7 +24,7 @@
 
 namespace AmigaAGA {
 
-/** Per-engine defaults (music device) for the game about to run; see the .cpp. */
+// music device etc. for the game about to start, details in the .cpp
 void applyGameDefaults();
 
 } // namespace AmigaAGA

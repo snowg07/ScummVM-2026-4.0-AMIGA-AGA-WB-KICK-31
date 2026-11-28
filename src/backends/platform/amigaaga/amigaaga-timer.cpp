@@ -28,8 +28,7 @@
 #include <proto/exec.h>
 #include <proto/timer.h>
 
-// Defined here (and opened by hand) so that libnix does not try to open
-// anything automatically at startup.
+// ours, opened by hand, so libnix doesn't auto-open anything at startup
 struct Device *TimerBase = nullptr;
 
 namespace AmigaAGA {
@@ -107,7 +106,7 @@ uint32 timerMillis() {
 
 uint32 timerWait(uint32 msecs, uint32 extraSignals) {
 	if (!TimerBase) {
-		// No timer: fall back to a crude wait on the extra signals only
+		// no timer.device, just check the extra signals
 		return extraSignals ? (SetSignal(0, 0) & extraSignals) : 0;
 	}
 
@@ -132,7 +131,7 @@ uint32 timerWait(uint32 msecs, uint32 extraSignals) {
 
 	const uint32 extra = received & extraSignals;
 	if (extra) {
-		// Wait() cleared them: put them back for their owners
+		// Wait() cleared them, set them again for whoever owns them
 		SetSignal(extra, extra);
 	}
 	return extra;

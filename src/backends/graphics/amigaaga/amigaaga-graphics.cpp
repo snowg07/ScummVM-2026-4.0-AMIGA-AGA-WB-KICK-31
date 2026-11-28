@@ -29,7 +29,7 @@
 #include "common/textconsole.h"
 #include "common/util.h"
 
-// AmigaOS headers last: the NDK inline headers define function-like macros
+// Amiga headers last (NDK inline macros)
 #include <exec/memory.h>
 #include <graphics/gfx.h>
 #include <graphics/gfxbase.h>
@@ -64,7 +64,7 @@ AmigaAGAGraphicsManager::AmigaAGAGraphicsManager() {
 	memset(_gamePalette, 0, sizeof(_gamePalette));
 	memset(_gameToOverlay, 0, sizeof(_gameToOverlay));
 
-	// Fixed RGB332 palette for the overlay
+	// fixed RGB332 overlay palette
 	for (int i = 0; i < 256; ++i) {
 		_overlayPalette[i * 3 + 0] = ((i >> 5) & 7) * 255 / 7;
 		_overlayPalette[i * 3 + 1] = ((i >> 2) & 7) * 255 / 7;
@@ -125,9 +125,9 @@ bool AmigaAGAGraphicsManager::openDisplay() {
 		return false;
 	}
 
-	// Draw into the bitmap Intuition actually displays (AROS ignores SA_BitMap).
-	// For interleaved bitmaps BytesPerRow is the row modulo and Planes[] point
-	// to the first row of each plane, so the c2p works on both layouts.
+	// use the bitmap Intuition really shows (AROS ignores SA_BitMap).
+	// Interleaved: BytesPerRow is the modulo, Planes[] the first row of each
+	// plane, so the c2p copes with either layout.
 	struct BitMap *bitmap = screen->RastPort.BitMap;
 	_bytesPerRow = bitmap->BytesPerRow;
 	for (int i = 0; i < 8; ++i)
@@ -169,7 +169,8 @@ bool AmigaAGAGraphicsManager::openDisplay() {
 
 	ScreenToFront(screen);
 
-	// Hide the Intuition pointer: the cursor is drawn in software
+	// blank pointer, cursor is drawn in software. 1 line sprite = 2 ctrl
+	// words, 2 data, 2 end, in chip RAM
 	_blankPointer = (uint16 *)AllocVec(6 * sizeof(uint16), MEMF_CHIP | MEMF_CLEAR);
 	if (_blankPointer)
 		SetPointer(window, (UWORD *)_blankPointer, 1, 1, 0, 0);
@@ -262,13 +263,9 @@ void AmigaAGAGraphicsManager::grabPalette(byte *colors, uint start, uint num) co
 	memcpy(colors, _gamePalette + start * 3, num * 3);
 }
 
-/**
- * Copies @p len bytes from @p src over @p dst and returns whether anything
- * changed. Comparing in fast RAM costs a fraction of the chunky-to-planar
- * conversion, so unchanged tiles are not converted again (big win for
- * SMUSH movies and for engines that redraw unchanged strips). The 68020
- * allows unaligned longword accesses.
- */
+// copy, true if anything differed. Comparing in fast RAM is cheap next to a
+// c2p of a tile that didn't change (big win for SMUSH and engines redrawing
+// the same strips). Misaligned longs are fine on 020+.
 static bool copyIfChanged(byte *dst, const byte *src, int len) {
 	const int longs = len >> 2;
 	const uint32 *s = (const uint32 *)src;
@@ -292,7 +289,6 @@ static bool copyIfChanged(byte *dst, const byte *src, int len) {
 void AmigaAGAGraphicsManager::copyRectToScreen(const void *buf, int pitch, int x, int y, int w, int h) {
 	const byte *src = (const byte *)buf;
 
-	// Clip to the game screen
 	if (x < 0) { w += x; src -= x; x = 0; }
 	if (y < 0) { h += y; src -= y * pitch; y = 0; }
 	if (x + w > _gameScreen.w) w = _gameScreen.w - x;
@@ -305,7 +301,7 @@ void AmigaAGAGraphicsManager::copyRectToScreen(const void *buf, int pitch, int x
 	s_copyRows += h;
 	byte *dst = (byte *)_gameScreen.getBasePtr(x, y);
 
-	// Overlay on top or full refresh pending: plain copy, nothing to track
+	// overlay up or full refresh pending, nothing to track
 	if (_overlayVisible || _fullDirty) {
 		if (w == pitch && w == _gameScreen.pitch) {
 			memcpy(dst, src, w * h);
@@ -319,7 +315,7 @@ void AmigaAGAGraphicsManager::copyRectToScreen(const void *buf, int pitch, int x
 		return;
 	}
 
-	// Copy tile column by tile column, marking only the tiles that changed
+	// per tile column, only mark tiles that really changed
 	const int offX = _gameOffsetX + _shakeX;
 	const int offY = _gameOffsetY + _shakeY;
 	for (int row = 0; row < h; ++row, dst += _gameScreen.pitch, src += pitch) {
@@ -410,8 +406,8 @@ void AmigaAGAGraphicsManager::updateScreen() {
 					  IntuitionBase->ActiveWindow == (struct Window *)_window ? "ours" : "OTHER");
 	}
 	if (s_frames == 1) {
-		// Console output after OpenScreen can bring the Workbench back to
-		// front (AROS); our window must be active for the blank pointer
+		// AROS: console output after OpenScreen can bring the WB back to
+		// front. Our window also has to be active for the blank pointer.
 		ScreenToFront((struct Screen *)_screen);
 		ActivateWindow((struct Window *)_window);
 	}
@@ -435,7 +431,7 @@ void AmigaAGAGraphicsManager::updateScreen() {
 					  (unsigned long)sumPal, _cursorW, _cursorH, _cursorVisible);
 	}
 
-	// Software cursor: redraw the old and the new position when needed
+	// cursor moved, redraw old and new spot
 	const Common::Rect cursorRect = getCursorScreenRect();
 	if (cursorRect != _lastCursorRect) {
 		addDirtyRect(_lastCursorRect);
@@ -446,15 +442,14 @@ void AmigaAGAGraphicsManager::updateScreen() {
 	Common::Array<Common::Rect> rects;
 	collectDirtyRects(rects);
 
-	// Timing is only measured for the trace log (--debuglevel)
+	// timing only for the trace log
 	const bool timing = gDebugLevel > 0;
 	uint32 tCompose = 0, tC2P = 0, area = 0;
 	const int gameLeft = _gameOffsetX + _shakeX;
 	const int gameTop = _gameOffsetY + _shakeY;
 	for (uint i = 0; i < rects.size(); ++i) {
 		const Common::Rect &r = rects[i];
-		// Large areas are converted in blocks of 32 lines, servicing the
-		// audio double buffer in between
+		// 32 lines at a time, polled audio gets serviced in between
 		for (int top = r.top; top < r.bottom; top += 32) {
 			const Common::Rect block(r.left, top, r.right, MIN<int>(r.bottom, top + 32));
 			const uint32 t0 = timing ? g_system->getMillis() : 0;
@@ -462,8 +457,8 @@ void AmigaAGAGraphicsManager::updateScreen() {
 			if (!_overlayVisible && !block.intersects(cursorRect) &&
 				block.left >= gameLeft && block.right <= gameLeft + _gameScreen.w &&
 				block.top >= gameTop && block.bottom <= gameTop + _gameScreen.h) {
-				// Entirely inside the game screen, no cursor: convert straight
-				// from the game buffer (saves a copy of every pixel)
+				// all game, no cursor, c2p straight from the game buffer
+				// (saves copying every pixel)
 				t1 = t0;
 				AmigaAGA::c2pBlock((const byte *)_gameScreen.getBasePtr(block.left - gameLeft, block.top - gameTop),
 								   _gameScreen.pitch, _planes, _bytesPerRow,
@@ -516,7 +511,7 @@ void AmigaAGAGraphicsManager::hideOverlay() {
 	_overlayVisible = false;
 	_paletteDirty = true;
 
-	// Keep the mouse inside the game area
+	// clamp the mouse back into the game area
 	moveMouse(0, 0);
 	addFullDirty();
 }
@@ -526,7 +521,7 @@ Graphics::PixelFormat AmigaAGAGraphicsManager::getOverlayFormat() const {
 }
 
 void AmigaAGAGraphicsManager::clearOverlay() {
-	// Use the game screen (converted to RGB332) as the overlay background
+	// game screen in RGB332 as the GUI background
 	_overlay.fillRect(Common::Rect(_overlay.w, _overlay.h), 0);
 
 	for (int y = 0; y < _gameScreen.h; ++y) {
@@ -606,7 +601,6 @@ void AmigaAGAGraphicsManager::setMouseCursor(const void *buf, uint w, uint h, in
 	if (w && h)
 		memcpy(_cursorData.data(), buf, w * h);
 
-	// Force a redraw of the cursor area
 	addDirtyRect(_lastCursorRect);
 	_lastCursorRect = Common::Rect();
 }
@@ -649,7 +643,7 @@ void AmigaAGAGraphicsManager::addFullDirty() {
 
 void AmigaAGAGraphicsManager::addDirtyGameRect(int x, int y, int w, int h) {
 	if (_overlayVisible)
-		return;	// the overlay covers the whole screen
+		return;	// overlay covers everything
 	addDirtyRect(Common::Rect(x + _gameOffsetX + _shakeX, y + _gameOffsetY + _shakeY,
 							  x + _gameOffsetX + _shakeX + w, y + _gameOffsetY + _shakeY + h));
 }
@@ -680,7 +674,7 @@ void AmigaAGAGraphicsManager::collectDirtyRects(Common::Array<Common::Rect> &rec
 			rects.push_back(Common::Rect(_screenWidth, _screenHeight));
 			_bordersDirty = false;
 		} else {
-			// Game mode: the borders do not change, refresh the game area only
+			// borders never change in game mode, redo the game area only
 			const int left = (_gameOffsetX + _shakeX) & ~(kTileW - 1);
 			const int right = MIN<int>(_screenWidth, (_gameOffsetX + _shakeX + _gameScreen.w + kTileW - 1) & ~(kTileW - 1));
 			const int top = MAX<int>(0, _gameOffsetY + _shakeY);
@@ -696,8 +690,7 @@ void AmigaAGAGraphicsManager::collectDirtyRects(Common::Array<Common::Rect> &rec
 	if (!_anyDirty)
 		return;
 
-	// Horizontal runs of dirty tiles, merged with the identical run of the
-	// previous tile row into taller rectangles
+	// runs of dirty tiles per row, stacked onto an identical run above
 	for (int t = 0; t < rows; ++t) {
 		int c = 0;
 		while (c < cols) {
@@ -734,7 +727,7 @@ void AmigaAGAGraphicsManager::collectDirtyRects(Common::Array<Common::Rect> &rec
 void AmigaAGAGraphicsManager::composeRect(const Common::Rect &r) {
 	const int w = r.width();
 
-	// 1. Background: overlay or game screen (with borders)
+	// overlay, or game + colour 0 borders
 	if (_overlayVisible) {
 		for (int y = r.top; y < r.bottom; ++y)
 			memcpy(_chunkyScreen.getBasePtr(r.left, y), _overlay.getBasePtr(r.left, y), w);
@@ -759,7 +752,7 @@ void AmigaAGAGraphicsManager::composeRect(const Common::Rect &r) {
 		}
 	}
 
-	// 2. Mouse cursor
+	// cursor on top
 	Common::Rect cr = getCursorScreenRect();
 	cr.clip(r);
 	if (cr.isEmpty())
@@ -782,6 +775,7 @@ void AmigaAGAGraphicsManager::composeRect(const Common::Rect &r) {
 }
 
 void AmigaAGAGraphicsManager::loadHardwarePalette() {
+	// LoadRGB32: count << 16 | first, 32 bits per gun, 0 terminated
 	static ULONG table[1 + 256 * 3 + 1];
 	const byte *pal = _overlayVisible ? _overlayPalette : _gamePalette;
 

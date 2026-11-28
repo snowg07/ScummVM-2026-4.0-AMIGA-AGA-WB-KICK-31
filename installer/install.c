@@ -1,28 +1,25 @@
 /* ScummVM-AGA - Install-ScummVM
  *
- * Installs ScummVM-AGA from the floppy disks (ADF) onto the hard disk.
+ * Floppy installer.  The ADFs carry one plain LHA archive cut into parts,
+ * ScummVM-AGA.lha.1 on disk 1, .2 on disk 2 etc. (joined in order they
+ * are a normal .lha).  The parts are read back to back as one stream, the
+ * next one opened on volume "ScummVM-AGA-<n>:" so AmigaDOS asks for the
+ * disk by itself.  Unpacked on the fly, lh5/lh0 only (all the converter
+ * writes), CRC checked per file.
  *
- * The disks hold a normal LHA archive split into parts: ScummVM-AGA.lha.1
- * on disk 1, .2 on disk 2, ...  The parts are read one after the other as a
- * single stream: when a part ends, the next one is opened on the volume
- * "ScummVM-AGA-<n>:", so AmigaDOS itself asks for the next disk.  The
- * archive is unpacked on the fly (lh5 and lh0, as written by the
- * ScummVM-AGA converter tools), checking the CRC of every file.
+ * From WB: ASL drawer requester, output in a CON: window, and optionally
+ * "Assign ScummVM: <drawer>" in S:User-Startup (the "Play" icons in the
+ * converter's game archives need it).
  *
- * Started from Workbench: requester for the destination drawer (asl.library),
- * progress in a console window, and on request an
- * "Assign ScummVM: <drawer>" in S:User-Startup (used by the "Play" icons
- * that the converter puts in the LHA archives of the games).
+ * Add-on sets (addon=1: ScummVM-Sierra, ...) have no top drawer, they go
+ * straight into the installed ScummVM-AGA drawer, found via ScummVM: or
+ * picked by hand.
  *
- * Add-on sets (Install-ScummVM.cfg with addon=1: ScummVM-Sierra, ...) have no
- * top drawer in their archive: they are unpacked into the installed
- * ScummVM-AGA drawer, found through "ScummVM:" (or chosen by the user).
- *
- * From the Shell: Install-ScummVM [DEST <drawer>] [FROM <drawer>] [ASSIGN|NOASSIGN] [YES]
- *   DEST:  drawer in which to create "ScummVM-AGA" (no requester); for an
- *          add-on set, the ScummVM-AGA drawer itself
- *   FROM:  drawer holding Install-ScummVM.cfg and all the parts (instead of the disks)
- *   YES:   no questions (for scripts and tests)
+ * Shell: Install-ScummVM [DEST <drawer>] [FROM <drawer>] [ASSIGN|NOASSIGN] [YES]
+ *   DEST   where to create "ScummVM-AGA", no requester
+ *          (add-on set: the ScummVM-AGA drawer itself)
+ *   FROM   drawer with Install-ScummVM.cfg and all the parts, instead of floppies
+ *   YES    no questions, for scripts and tests
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -46,23 +43,23 @@
 
 #include <string.h>
 
-/* Messages are plain ASCII (a subset of ISO-8859-1, the Amiga character set) */
+/* plain ASCII texts only, safe in ISO-8859-1 */
 static const char version[] __attribute__((used)) = "$VER: Install-ScummVM 1.2 (27.11.2026) ScummVM-AGA";
 
-/* Stack for libnix's stack swapping code (linked with -Wl,-u,___stkswap):
- * Workbench gives only 4 KB to programs without a stack size in the icon. */
+/* for libnix's stkswap (-Wl,-u,___stkswap), WB only gives 4K
+ * when the icon has no stack size */
 unsigned long __stack = 32768;
 
-/* Opened by hand (not by libnix), so that the program also runs without them */
+/* opened by hand, not by libnix, so a missing one isn't fatal */
 struct IntuitionBase *IntuitionBase = NULL;
 struct Library *AslBase = NULL;
 
 /* ------------------------------------------------------------------ */
-/* Messages                                                            */
+/* output and requesters */
 
-static BPTR s_out = 0;			/* console */
-static BPTR s_ownCon = 0;		/* console window opened by us (Workbench) */
-static BOOL s_yes = FALSE;		/* YES: no questions */
+static BPTR s_out = 0;			/* Output(), or the CON: below */
+static BPTR s_ownCon = 0;		/* own CON: window when started from WB */
+static BOOL s_yes = FALSE;
 static const char *s_title = "ScummVM-AGA: installation";
 
 static void out(const char *s) {
@@ -81,14 +78,14 @@ static void outNum(ULONG n) {
 	out(b + i);
 }
 
-/* Requester; returns the number of the gadget (1 = first, 0 = last), as EasyRequest.
- * With YES or without Intuition, answers with the first gadget. */
+/* EasyRequest, 1 = first gadget .. 0 = last.
+ * With YES or no intuition.library just print the text and answer 1 */
 static LONG ask(const char *text, const char *gadgets, const char *arg1, const char *arg2) {
 	struct EasyStruct es;
 	APTR args[2];
 	if (s_yes || !IntuitionBase) {
 		out("\n");
-		out(text);	/* arguments not expanded: only for logs */
+		out(text);	/* %s not filled in, it's only for the log */
 		out("\n");
 		return 1;
 	}
@@ -115,7 +112,14 @@ static void fail(const char *text, const char *arg) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Configuration (Install-ScummVM.cfg on disk 1)                              */
+/* Install-ScummVM.cfg on disk 1 (written by scummvm-aga-dist), key=value:
+ *   version  disks
+ *   volume   disk n is <volume><n>:
+ *   archive  part n is <archive>.<n>
+ *   drawer   top drawer to create, empty for add-ons
+ *   bytes    unpacked size, for the progress and the free space check
+ *   addon=1 and name=<executable> on add-on sets only
+ * only the first 1K is read, other keys are skipped */
 
 static char cfgVersion[32] = "?";
 static char cfgVolume[32] = "ScummVM-AGA-";
@@ -123,8 +127,8 @@ static char cfgArchive[32] = "ScummVM-AGA.lha";
 static char cfgFolder[32] = "ScummVM-AGA";
 static LONG cfgDisks = 1;
 static ULONG cfgBytes = 0;
-static BOOL cfgAddon = FALSE;			/* add-on set: unpacked into the ScummVM-AGA drawer */
-static char cfgName[32] = "";			/* add-on: the executable */
+static BOOL cfgAddon = FALSE;
+static char cfgName[32] = "";
 
 static void cfgCopy(char *dst, const char *src, int max) {
 	int i = 0;
@@ -179,10 +183,10 @@ static BOOL readConfig(const char *path) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Input: the parts of the archive, one after the other                */
+/* input: the parts back to back */
 
-static char s_from[256];		/* FROM drawer, or "" for the disk volumes */
-static LONG s_part = 0;			/* part being read (1..cfgDisks) */
+static char s_from[256];		/* FROM or PROGDIR:, "" = the floppy volumes */
+static LONG s_part = 0;			/* part open now, 1..cfgDisks */
 static BPTR s_partFh = 0;
 static UBYTE s_inBuf[8192];
 static LONG s_inPos = 0, s_inLen = 0;
@@ -230,7 +234,8 @@ static BOOL openNextPart(void) {
 		out("\n");
 	}
 	for (;;) {
-		/* without the disk in a drive, AmigaDOS asks to insert the volume */
+		/* disk not in a drive: DOS puts up its own "insert volume"
+		 * requester, ours below is for a Cancel there or a missing file */
 		s_partFh = Open((STRPTR)path, MODE_OLDFILE);
 		if (s_partFh)
 			return TRUE;
@@ -244,7 +249,7 @@ static BOOL openNextPart(void) {
 	}
 }
 
-/* Next byte of the archive, -1 at the end of the last part (or on errors) */
+/* -1 after the last part, or on error */
 static int readByte(void) {
 	while (s_inPos >= s_inLen) {
 		if (s_inEnd)
@@ -278,7 +283,7 @@ static BOOL readBytes(UBYTE *dst, ULONG n) {
 }
 
 /* ------------------------------------------------------------------ */
-/* CRC-16 (LHA: polynomial 0xA001, reflected)                          */
+/* LHA CRC-16 (CRC-16/ARC: 0xA001 reflected, starts at 0), over the unpacked data */
 
 static UWORD s_crcTable[256];
 
@@ -299,7 +304,7 @@ static UWORD crcUpdate(UWORD crc, const UBYTE *p, ULONG n) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Output file, with a 32 KB ring buffer (also the lh5 dictionary)     */
+/* output: 32K ring that is also the lh5 window, CRC + Write() per flush */
 
 #define RING_SIZE 32768			/* multiple of the 8 KB lh5 dictionary */
 
@@ -307,7 +312,7 @@ static UBYTE s_ring[RING_SIZE];
 static ULONG s_ringPos = 0;
 static BPTR s_outFh = 0;
 static UWORD s_crc = 0;
-static ULONG s_done = 0, s_lastShown = 0;	/* bytes written, all files */
+static ULONG s_done = 0, s_lastShown = 0;	/* bytes out so far, all files */
 static BOOL s_writeError = FALSE;
 
 static void showProgress(BOOL force) {
@@ -336,7 +341,7 @@ static void flushRing(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* lh5 decoder (LZSS + Huffman, after Haruhiko Okumura's ar002)        */
+/* lh5: LZSS with an 8K window, Huffman coded blocks.  After Haruhiko Okumura's ar002 */
 
 #define DICBIT 13
 #define DICSIZ (1U << DICBIT)
@@ -356,7 +361,7 @@ static UWORD s_cTable[4096], s_ptTable[256];
 static UWORD s_bitbuf;
 static UBYTE s_subbitbuf;
 static int s_bitcount;
-static ULONG s_compsize;				/* compressed bytes still to read */
+static ULONG s_compsize;				/* packed bytes left, fillbuf() feeds zeros after that */
 static UWORD s_blocksize;
 static BOOL s_badData;
 
@@ -386,6 +391,7 @@ static UWORD getbits(int n) {
 	return x;
 }
 
+/* first 'tablebits' bits by direct lookup, longer codes go on in s_left/s_right */
 static void makeTable(int nchar, const UBYTE *bitlen, int tablebits, UWORD *table) {
 	UWORD count[17], weight[17], start[18], *p;
 	unsigned i, k, len, ch, jutbits, avail, nextcode, mask;
@@ -402,7 +408,7 @@ static void makeTable(int nchar, const UBYTE *bitlen, int tablebits, UWORD *tabl
 	start[1] = 0;
 	for (i = 1; i <= 16; i++)
 		start[i + 1] = (UWORD)(start[i] + (count[i] << (16 - i)));
-	if (start[17] != 0) {		/* (1 << 16) in 16 bits */
+	if (start[17] != 0) {		/* lengths must fill the code space, 1 << 16 wraps to 0 */
 		s_badData = TRUE;
 		return;
 	}
@@ -460,6 +466,8 @@ static void makeTable(int nchar, const UBYTE *bitlen, int tablebits, UWORD *tabl
 	}
 }
 
+/* nn lengths, 3 bits each, 7 = more 1 bits follow (unary).
+ * After iSpecial of them a 2 bit count of zero lengths */
 static void readPtLen(int nn, int nbit, int iSpecial) {
 	int i, c, n;
 	unsigned mask;
@@ -500,6 +508,8 @@ static void readPtLen(int nn, int nbit, int iSpecial) {
 	}
 }
 
+/* the NC literal/length code lengths, coded with the pt table.
+ * 0, 1, 2 are runs of zeros: 1, 3-18, 20-531 */
 static void readCLen(void) {
 	int i, c, n;
 	unsigned mask;
@@ -550,6 +560,7 @@ static unsigned decodeC(void) {
 	unsigned j, mask;
 
 	if (s_blocksize == 0) {
+		/* new block: 16 bit symbol count, then the t, c and p tables */
 		s_blocksize = getbits(16);
 		readPtLen(NT, TBIT, 3);
 		readCLen();
@@ -570,6 +581,7 @@ static unsigned decodeC(void) {
 	return j;
 }
 
+/* match distance - 1: coded bit length j, then j-1 extra bits */
 static unsigned decodeP(void) {
 	unsigned j, mask;
 
@@ -587,7 +599,7 @@ static unsigned decodeP(void) {
 	return j;
 }
 
-/* Unpacks 'size' bytes into the ring/output; FALSE on bad data or Ctrl-C */
+/* 'size' bytes into the ring.  FALSE on bad data or Ctrl-C */
 static BOOL unpackLh5(ULONG packed, ULONG size) {
 	ULONG left = size, n = 0;
 	s_compsize = packed;
@@ -624,7 +636,7 @@ static BOOL unpackLh5(ULONG packed, ULONG size) {
 		if (((++n) & 0xFFF) == 0 && (SetSignal(0, 0) & SIGBREAKF_CTRL_C))
 			return FALSE;
 	}
-	/* the rest of the packed data (normally none) */
+	/* skip packed bytes left over, normally none */
 	while (s_compsize) {
 		s_compsize--;
 		if (readByte() < 0)
@@ -646,15 +658,16 @@ static BOOL copyStored(ULONG size) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Archive entries                                                     */
+/* archive entries, LHA level 1 headers only */
 
-static char s_base[256];		/* drawer that receives the archive */
+static char s_base[256];		/* archive paths are relative to this */
 
 static ULONG rd32le(const UBYTE *p) {
 	return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24);
 }
 
-/* MS-DOS date/time -> AmigaDOS DateStamp (days since 1.1.1978) */
+/* MS-DOS date/time -> DateStamp (days from 1.1.1978).
+ * The (y & 3) leap year test is good until 2099 */
 static void dosTimeToStamp(ULONG t, struct DateStamp *ds) {
 	static const UWORD mdays[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
 	LONG year = 1980 + (LONG)((t >> 25) & 0x7F), month = (LONG)((t >> 21) & 0x0F), day = (LONG)((t >> 16) & 0x1F);
@@ -674,7 +687,7 @@ static void dosTimeToStamp(ULONG t, struct DateStamp *ds) {
 	ds->ds_Tick = (LONG)((t & 0x1F) * 2 * TICKS_PER_SECOND);
 }
 
-/* Creates the drawers of 'path' (relative to s_base), the last one included if 'all' */
+/* mkdir -p of 'rel' under s_base, the last part only if 'all' */
 static BOOL makeDirs(const char *rel, BOOL all) {
 	char path[400];
 	const char *p = rel;
@@ -709,6 +722,7 @@ static BOOL makeDirs(const char *rel, BOOL all) {
 	}
 }
 
+/* no volume names, absolute paths or ".." from the archive */
 static BOOL safeName(const char *rel) {
 	const char *p = rel;
 	if (!*rel || strchr(rel, ':') || rel[0] == '/')
@@ -723,7 +737,7 @@ static BOOL safeName(const char *rel) {
 	return TRUE;
 }
 
-/* One entry; returns 1 = ok, 0 = end of archive, -1 = error */
+/* 1 = ok, 0 = end of archive, -1 = error */
 static int extractEntry(void) {
 	UBYTE h[256];
 	char name[256], dir[256], rel[512], path[600];
@@ -735,7 +749,7 @@ static int extractEntry(void) {
 
 	c = readByte();
 	if (c <= 0)
-		return c == 0 ? 0 : -1;		/* 0: end of archive */
+		return c == 0 ? 0 : -1;		/* header size 0 marks the end */
 	headerSize = c;
 	if (!readBytes(h, (ULONG)headerSize + 1))	/* checksum byte + header */
 		return -1;
@@ -745,7 +759,9 @@ static int extractEntry(void) {
 		fail("Damaged archive (bad header).", NULL);
 		return -1;
 	}
-	/* h[] = header without its first byte: method at h[1] */
+	/* h[] starts at the checksum: method 1-5, packed 6, size 10, time 14,
+	 * attr 18, level 19, name length 20, name 21, then CRC, OS id and the
+	 * size of the first ext header.  Little endian */
 	packed = rd32le(h + 6);
 	size = rd32le(h + 10);
 	time = rd32le(h + 14);
@@ -760,7 +776,8 @@ static int extractEntry(void) {
 	crc = (UWORD)(h[21 + i] | (h[22 + i] << 8));
 	extSize = (UWORD)(h[24 + i] | (h[25 + i] << 8));
 	dir[0] = 0;
-	/* extended headers (level 1): directory (0x02) and name (0x01) */
+	/* ext headers: type, data, size of the next one.  0x01 name, 0x02 drawer
+	 * (0xFF as separator), others skipped.  They count in 'packed' */
 	while (extSize) {
 		UBYTE e[512];
 		if (extSize < 3 || extSize > sizeof(e) || !readBytes(e, extSize)) {
@@ -814,14 +831,14 @@ static int extractEntry(void) {
 		return 1;
 	}
 
-	out("\r\x9bK");					/* CSI K: clears the progress */
+	out("\r\x9bK");					/* CSI K, wipes the % */
 	out(rel);
 	out("\n");
 	if (!makeDirs(rel, FALSE)) {
 		fail("Cannot create the drawer for", path);
 		return -1;
 	}
-	SetProtection((STRPTR)path, 0);		/* may be write/delete protected from an old installation */
+	SetProtection((STRPTR)path, 0);		/* an older install may have left it w/d protected */
 	s_outFh = Open((STRPTR)path, MODE_NEWFILE);
 	if (!s_outFh) {
 		fail("Cannot write", path);
@@ -853,12 +870,15 @@ static int extractEntry(void) {
 		dosTimeToStamp(time, &ds);
 		SetFileDate((STRPTR)path, &ds);
 	}
+	/* attr = Amiga protection bits, as the converter stores them */
 	SetProtection((STRPTR)path, (LONG)attr & 0xFF);
 	return 1;
 }
 
 /* ------------------------------------------------------------------ */
-/* S:User-Startup                                                      */
+/* S:User-Startup.  Our Assign sits between ;BEGIN and ;END ScummVM-AGA,
+ * an old block is dropped and the new one appended at the end.  The
+ * previous file is kept as S:User-Startup.bak */
 
 static const char *kBegin = ";BEGIN ScummVM-AGA";
 static const char *kEnd = ";END ScummVM-AGA";
@@ -891,7 +911,6 @@ static BOOL updateUserStartup(const char *dest) {
 				FreeVec(old);
 			return FALSE;
 		}
-		/* backup of the original */
 		if (old) {
 			fh = Open((STRPTR)"S:User-Startup.bak", MODE_NEWFILE);
 			if (fh) {
@@ -903,7 +922,7 @@ static BOOL updateUserStartup(const char *dest) {
 	fh = Open((STRPTR)"S:User-Startup", MODE_NEWFILE);
 	if (fh) {
 		ok = TRUE;
-		/* old contents without our previous block */
+		/* copy all but our old block */
 		BOOL skipping = FALSE;
 		for (p = old; p && *p; ) {
 			char *eol = strchr(p, '\n');
@@ -940,7 +959,8 @@ static BOOL chooseBase(char *base, LONG size, const char *title) {
 	BPTR lock;
 	BOOL ok = FALSE;
 
-	/* "Work:" if it exists, without "insert volume" requesters */
+	/* start in Work: if there is one.  pr_WindowPtr = -1, so no
+	 * "insert volume" requester when there isn't */
 	me->pr_WindowPtr = (APTR)-1;
 	lock = Lock((STRPTR)"Work:", ACCESS_READ);
 	me->pr_WindowPtr = oldWin;
@@ -973,7 +993,8 @@ static BOOL chooseBase(char *base, LONG size, const char *title) {
 	return ok;
 }
 
-/* Full path of a drawer (e.g. "Work:" -> "Work:", "Work:Games") */
+/* real volume:path via NameFromLock(), so assigns like SYS: don't end up
+ * in User-Startup */
 static void fullPath(char *path, LONG size) {
 	BPTR lock = Lock((STRPTR)path, ACCESS_READ);
 	if (lock) {
@@ -1015,7 +1036,7 @@ int main(int argc, char **argv) {
 	}
 	crcInit();
 
-	/* Install-ScummVM.cfg: next to the parts (FROM) or next to the program (disk 1) */
+	/* cfg from FROM, else from disk 1 next to the program */
 	if (s_from[0]) {
 		strcpy(cfgPath, s_from);
 		AddPart((STRPTR)cfgPath, (STRPTR)"Install-ScummVM.cfg", sizeof(cfgPath));
@@ -1026,8 +1047,8 @@ int main(int argc, char **argv) {
 		fail("Cannot find", cfgPath);
 		goto done;
 	}
-	/* All the parts in the program's drawer (single disk, or disks copied
-	 * to the hard disk)?  Otherwise from the volumes ScummVM-AGA-<n>: */
+	/* last part next to the program too (one disk, or the parts copied
+	 * to HD)?  Then read from PROGDIR:, else from the ScummVM-AGA-<n>: volumes */
 	if (!s_from[0]) {
 		char p2[300];
 		struct Process *me = (struct Process *)FindTask(NULL);
@@ -1068,7 +1089,7 @@ int main(int argc, char **argv) {
 		memmove(kb, q, strlen(q) + 1);
 	}
 	if (!s_base[0] && cfgAddon) {
-		/* the installed ScummVM-AGA drawer, from its Assign */
+		/* add-on: base install via ScummVM:, quietly if the assign is missing */
 		struct Process *me = (struct Process *)FindTask(NULL);
 		APTR oldWin = me->pr_WindowPtr;
 		LONG choice;
@@ -1108,7 +1129,7 @@ int main(int argc, char **argv) {
 		AddPart((STRPTR)dest, (STRPTR)cfgFolder, sizeof(dest));
 
 	if (cfgAddon) {
-		/* the base must be there: its ScummVM executable */
+		/* really the base drawer?  look for the ScummVM exe */
 		char p2[400];
 		strcpy(p2, dest);
 		AddPart((STRPTR)p2, (STRPTR)"ScummVM", sizeof(p2));
@@ -1119,7 +1140,7 @@ int main(int argc, char **argv) {
 					 "Install anyway|Cancel", dest, NULL) != 1)
 			goto done;
 	} else {
-		/* Already installed? */
+		/* already installed? */
 		lock = Lock((STRPTR)dest, ACCESS_READ);
 		if (lock) {
 			UnLock(lock);
@@ -1128,13 +1149,14 @@ int main(int argc, char **argv) {
 				goto done;
 		}
 	}
-	/* Free space */
+	/* rough free space check, size + 10% + 64K.  Only warns */
 	lock = Lock((STRPTR)s_base, ACCESS_READ);
 	if (!lock) {
 		fail("Drawer not found:", s_base);
 		goto done;
 	}
 	{
+		/* Info() wants it longword aligned */
 		static struct InfoData id __attribute__((aligned(4)));
 		if (Info(lock, &id)) {
 			ULONG freeKb = (ULONG)(id.id_NumBlocks - id.id_NumBlocksUsed) * (ULONG)(id.id_BytesPerBlock / 512) / 2;
@@ -1174,7 +1196,9 @@ int main(int argc, char **argv) {
 	outNum((ULONG)files);
 	out(" files installed.\n");
 
-	/* Assign ScummVM: (add-ons: already there) */
+	/* Assign ScummVM:, not for add-ons, with YES only if ASSIGN is given.
+	 * AssignLock() for this boot (it owns the lock when it works),
+	 * User-Startup for the next ones */
 	if (args[ARG_NOASSIGN] || cfgAddon)
 		doAssign = FALSE;
 	else if (args[ARG_ASSIGN] || s_yes)

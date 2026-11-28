@@ -9,7 +9,7 @@ MODULE_OBJS := \
 	amigaaga-gamedefaults.o \
 	amigaaga-string.o
 
-# We don't use rules.mk but rather manually update OBJS and MODULE_DIRS.
+# no rules.mk here, OBJS and MODULE_DIRS are updated by hand
 MODULE_OBJS := $(addprefix $(MODULE)/, $(MODULE_OBJS))
 OBJS := $(MODULE_OBJS) $(OBJS)
 MODULE_DIRS += $(sort $(dir $(MODULE_OBJS)))

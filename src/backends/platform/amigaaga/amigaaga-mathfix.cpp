@@ -31,14 +31,11 @@ const u32 kSignMask = 0x80000000UL;
 const u32 kInfinity = 0x7F800000UL;
 const u32 kQuietNaN = 0x7FC00000UL;
 
-/*
- * sig has the leading (implicit) bit at position 47: 24 mantissa bits in
- * 47..24, round bits in 23..0 (bit 0 is sticky). The value is
- * sig * 2^(e - 174), i.e. for a normal number e is the biased exponent.
- */
+// sig: leading bit at 47, mantissa 47..24, round bits 23..0 (bit 0 sticky).
+// value = sig * 2^(e - 174), so e is the biased exponent for normals
 u32 roundPack(u32 sign, int e, u64 sig) {
 	if (e <= 0) {
-		// Denormal (or underflow to zero): scale to exponent 1
+		// denormal or underflow, scale to exponent 1
 		const int shift = 1 - e;
 		if (shift > 60) {
 			sig = (sig != 0);
@@ -70,7 +67,7 @@ u32 roundPack(u32 sign, int e, u64 sig) {
 	return sign | ((u32)e << 23) | (m & 0x7FFFFFUL);
 }
 
-/** Splits a finite non-zero value into a 24-bit significand and exponent. */
+// finite non-zero x only, m comes back with bit 23 set (denormals normalised)
 void unpack(u32 x, int &e, u32 &m) {
 	e = (int)((x >> 23) & 0xFF);
 	m = x & 0x7FFFFFUL;
@@ -170,7 +167,7 @@ extern "C" u32 amigaSoftSPDiv(u32 a, u32 b) {
 extern struct ExecBase *SysBase;
 extern struct Library *MathIeeeSingBasBase;
 
-// Library calling convention: arguments in d0/d1, result in d0
+// library call glue: args come in d0/d1, result goes out in d0
 asm(
 	"	.text\n"
 	"	.even\n"
@@ -194,7 +191,7 @@ extern "C" void amigaSPDivStub();
 
 namespace AmigaAGA {
 
-// exec SetFunction (LVO -420). The NDK 3.2 inline macro is not valid C++.
+// SetFunction() (LVO -420) by hand, the NDK 3.2 inline isn't valid C++
 static APTR setFunction(struct Library *lib, LONG offset, APTR func) {
 	register APTR d0 __asm("d0") = func;
 	register struct Library *a1 __asm("a1") = lib;
@@ -214,8 +211,9 @@ void mathFixInstall() {
 	if (s_oldMul || !MathIeeeSingBasBase)
 		return;
 	if (SysBase->AttnFlags & AFF_68881)
-		return;	// the FPU vectors of the library are fine
+		return;	// FPU vectors are fine
 
+	// IEEESPMul -78, IEEESPDiv -84
 	s_oldMul = setFunction(MathIeeeSingBasBase, -78, (APTR)amigaSPMulStub);
 	s_oldDiv = setFunction(MathIeeeSingBasBase, -84, (APTR)amigaSPDivStub);
 }
@@ -224,7 +222,7 @@ void mathFixRemove() {
 	if (!s_oldMul)
 		return;
 
-	// Only restore our own patches (someone may have patched after us)
+	// somebody patched on top of us? then leave theirs in
 	Forbid();
 	APTR mul = setFunction(MathIeeeSingBasBase, -78, s_oldMul);
 	if (mul != (APTR)amigaSPMulStub)

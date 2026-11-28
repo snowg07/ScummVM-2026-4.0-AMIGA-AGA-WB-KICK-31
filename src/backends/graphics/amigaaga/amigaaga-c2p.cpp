@@ -25,22 +25,18 @@
 namespace AmigaAGA {
 
 /*
- * 32 pixels (8 longs of 4 chunky pixels, big endian) are transposed into
- * 8 longs, one per bitplane, with 5 passes of "delta swaps" (merges).
- *
- * Seen as a bit matrix, the row index of a long is (i2 i1 i0) and the column
- * index of a bit is (q1 q0 b2 b1 b0), where pixel = 4*i + q and b = 7 - bit.
- * Each pass exchanges one row bit with one column bit:
- *   pass 1: row bit 2 <-> column bit 4 (shift 16, mask 0x0000ffff)
- *   pass 2: row bit 1 <-> column bit 3 (shift  8, mask 0x00ff00ff)
- *   pass 3: row bit 0 <-> column bit 2 (shift  4, mask 0x0f0f0f0f)
- *   pass 4: row bit 2 <-> column bit 1 (shift  2, mask 0x33333333)
- *   pass 5: row bit 1 <-> column bit 0 (shift  1, mask 0x55555555)
- * leaving the column index equal to the pixel index and each row holding
- * one bitplane (rows 0..7 -> planes 7, 3, 6, 2, 5, 1, 4, 0).
- *
- * This is the same merge network used by the classic public domain c2p
- * routines (Kalms); the 68020 assembly version must produce identical output.
+ * 32 pixels = 8 big endian longs of 4 pixels, transposed into 8 longs (one
+ * per plane) by 5 merge passes. As a bit matrix, row = long index (i2 i1 i0),
+ * column = (q1 q0 b2 b1 b0) with pixel = 4*i + q, b = 7 - bit. Each pass
+ * swaps one row bit with one column bit:
+ *   1: row 2 <-> col 4   shift 16   0x0000ffff
+ *   2: row 1 <-> col 3   shift  8   0x00ff00ff
+ *   3: row 0 <-> col 2   shift  4   0x0f0f0f0f
+ *   4: row 2 <-> col 1   shift  2   0x33333333
+ *   5: row 1 <-> col 0   shift  1   0x55555555
+ * Then column = pixel, and rows 0..7 hold planes 7, 3, 6, 2, 5, 1, 4, 0.
+ * Same network as the classic PD c2p routines (Kalms). The 020 asm version
+ * has to give identical output.
  */
 
 #define C2P_MERGE(hi, lo, mask, shift) \
@@ -51,12 +47,10 @@ namespace AmigaAGA {
 	} while (0)
 
 /*
- * The five passes swap disjoint (row bit, column bit) pairs, so the ones
- * that do not share a bit commute: doing the two passes on row bit 2 first
- * (shift 16, then shift 2) splits the 8 longs into two independent groups
- * of 4 (rows 0-3 and 4-7) for the remaining passes. Each group then needs
- * only 5 registers, which lets the compiler keep everything in the 68020
- * data registers. The result is identical to the order described above.
+ * Passes that don't share a bit commute, so both row bit 2 passes (shift 16,
+ * then 2) go first. That leaves two independent groups of 4 longs (rows 0-3,
+ * 4-7), 5 registers each, small enough for GCC to keep in data registers.
+ * Same result as the order above.
  */
 static inline void c2pGroup(uint32 a0, uint32 a1, uint32 a2, uint32 a3, byte *const *dst, int offset) {
 	// pass 2: rows (x, x + 2), shift 8
@@ -90,7 +84,7 @@ static inline void c2p32(const byte *src, byte *const *groupA, byte *const *grou
 	C2P_MERGE(a7, a3, 0x0000ffff, 16);
 	C2P_MERGE(a7, a3, 0x33333333, 2);
 
-	// rows 0..3 -> bitplanes 7, 3, 6, 2; rows 4..7 -> bitplanes 5, 1, 4, 0
+	// A = planes 7,3,6,2   B = planes 5,1,4,0
 	c2pGroup(a0, a1, a2, a3, groupA, offset);
 	c2pGroup(a4, a5, a6, a7, groupB, offset);
 }
@@ -112,12 +106,12 @@ void c2pBlock(const byte *chunky, int chunkyPitch, byte *const planes[8], int by
 	const int groups = w >> 5;
 	if (groups <= 0 || h <= 0)
 		return;
-	// from here on, chunky points to pixel (x, y)
+	// rebase to pixel (0, 0), the rest works in plane coordinates
 	chunky -= y * chunkyPitch + x;
 
 #if defined(__amigaos3__)
-	// 68020 assembly version when the planes are equally spaced (always the
-	// case for Intuition screen bitmaps, interleaved or not)
+	// asm needs equally spaced planes, always true for Intuition screen
+	// bitmaps, interleaved or not
 	const uint32 delta = (uint32)(planes[1] - planes[0]);
 	bool equallySpaced = true;
 	for (int p = 2; p < 8; ++p)

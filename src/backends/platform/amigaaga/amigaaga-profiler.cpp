@@ -47,11 +47,10 @@ bool s_running = false;
 } // End of anonymous namespace
 
 /*
- * Called by the server stub with the supervisor stack pointer. The CPU
- * exception frame of the level 3 interrupt (format 0, vector offset 0x6C:
- * SR, PC, format/vector word) sits a little above it, after the registers
- * saved by the system interrupt dispatcher; it is found by scanning for the
- * format word and checking that the saved SR is a user mode SR.
+ * sp = supervisor stack, from the server stub. A bit above it, past what
+ * exec's interrupt dispatcher pushed, sits the level 3 frame (format 0,
+ * vector 0x6C: SR, PC, format/vector word). Scan for 0x006C and accept it
+ * only with a user mode SR.
  */
 extern "C" void amigaProfSample(const uint16 *sp) {
 	if (!s_samples || s_count >= kMaxSamples)
@@ -62,16 +61,16 @@ extern "C" void amigaProfSample(const uint16 *sp) {
 			continue;
 		const uint16 sr = sp[i - 3];
 		if (sr & 0xFF00)
-			continue;	// user mode code runs with S/T clear and mask 0
+			continue;	// user mode: S/T clear, IPL 0
 		const uint32 pc = ((uint32)sp[i - 2] << 16) | sp[i - 1];
 		if ((pc & 1) || pc < 0x400)
-			continue;	// not a program counter: false match
+			continue;	// odd or in low mem, false match
 		s_samples[s_count++] = pc;
 		return;
 	}
 }
 
-// Exec interrupt server: must return with D0 = 0 and the Z flag set
+// exec interrupt server, has to return d0 = 0 with Z set
 asm(
 	"	.text\n"
 	"	.even\n"

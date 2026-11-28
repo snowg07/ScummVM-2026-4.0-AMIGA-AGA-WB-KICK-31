@@ -1,12 +1,11 @@
-# Packaging for the classic AmigaOS 3.x AGA port
+# classic AmigaOS 3.x AGA: link bits, hot objects, make amigaagadist
 
-# libnix stack swapping: __stack is defined in osystem_amigaaga.cpp
+# libnix stack swap, __stack is set in osystem_amigaaga.cpp
 LDFLAGS += -Wl,-u,___stkswap
-# BeginIO() and friends
+# for BeginIO()
 LIBS += -lamiga
 
-# The build is optimised for size (-Os, see configure): code that runs per
-# pixel, per sample or per frame is compiled for speed instead.
+# everything else is -Os (configure), per pixel/sample/frame code gets -O2
 AMIGAAGA_HOT_OBJS := \
 	backends/graphics/amigaaga/amigaaga-graphics.o \
 	backends/graphics/amigaaga/amigaaga-c2p.o \

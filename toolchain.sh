@@ -1,11 +1,12 @@
 #!/bin/bash
-# Extracts the m68k-amigaos cross toolchain (GCC 16, NDK 3.2, libnix) from the
-# amigadev/crosstools:m68k-amigaos Docker image WITHOUT running a container:
-# the image is pulled, saved and its layer unpacked. The binaries run on any
-# recent x86_64 Linux (tested on Ubuntu 24.04).
+# m68k-amigaos cross toolchain (GCC 16, NDK 3.2, libnix) out of the
+# amigadev/crosstools:m68k-amigaos Docker image.  No container is run, the
+# image is only pulled, saved and unpacked.  Binaries run on recent x86_64
+# Linux (tested on Ubuntu 24.04).
 #
-# Usage: ./toolchain.sh [WORKDIR]     (default: ./work)
-# Result: WORKDIR/toolchain/opt/m68k-amigaos/bin/m68k-amigaos-g++
+# usage: ./toolchain.sh [WORKDIR]     (default ./work)
+# needs a running docker daemon and python3
+# gives WORKDIR/toolchain/opt/m68k-amigaos/bin/m68k-amigaos-g++
 set -euo pipefail
 
 WORK=$(realpath -m "${1:-./work}")
@@ -23,7 +24,7 @@ docker pull "$IMAGE"
 docker save "$IMAGE" -o "$WORK/image/image.tar"
 tar -xf "$WORK/image/image.tar" -C "$WORK/image"
 
-# Unpack every layer listed in the manifest, in order
+# all layers in manifest order, only opt/m68k-amigaos out of each
 python3 -I - "$WORK/image" "$DEST" <<'PY'
 import json, sys, tarfile, os
 img, dest = sys.argv[1], sys.argv[2]

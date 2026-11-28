@@ -20,34 +20,30 @@
  */
 
 /*
- * 68020 chunky-to-planar for 8 equally spaced bitplanes (plane n starts at
- * plane0 + n * delta, true for Intuition screen bitmaps, interleaved or not).
+ * 68020 c2p, 8 planes at plane0 + n * delta (Intuition screen bitmaps,
+ * interleaved or not).
  *
- * Same merge network as amigaaga-c2p.cpp (and the classic public domain
- * c2p routines): per 32 pixels, passes 1 (shift 16, done with swap and
- * eor.w without a temporary) and 4 (shift 2) on the row pairs (x, x + 4)
- * split the 8 longs into two independent groups of 4; passes 2, 3, 5
- * (shifts 8, 4, 1) then run per group in a shared subroutine, which keeps
- * the loop small for the 256 byte instruction cache of the 68020.
+ * Same merge network as amigaaga-c2p.cpp. Per 32 pixels, passes 1 (shift 16,
+ * swap/eor.w x3/swap, no temp) and 4 (shift 2) on pairs (x, x+4) split the
+ * longs into two groups of 4. Passes 2, 3, 5 then run per group in one shared
+ * subroutine, keeps the loop small for the 020's 256 byte icache.
  *
- * Group A (rows 0..3) goes to planes 7, 3, 6, 2 and group B (rows 4..7) to
- * planes 5, 1, 4, 0; relative to a base pointer the offsets of A are the
- * offsets of B plus 2 * delta, so one subroutine writes both:
- *   d0 -> base + 5d, d1 -> base + d, d2 -> base + 4d, d3 -> base
+ * A (rows 0..3) -> planes 7,3,6,2, B (rows 4..7) -> planes 5,1,4,0. A is just
+ * B moved up by 2*delta, so one store sequence does both:
+ *   d0 -> base+5d, d1 -> base+d, d2 -> base+4d, d3 -> base
  *
  * extern "C" void amigaC2P020(const byte *src, byte *plane0, uint32 delta,
  *                             int groupsPerRow, int rows,
  *                             int srcModulo, int dstModulo);
  *
- * No Forbid()/Permit() needed and SP is never used as a scratch register.
+ * no Forbid()/Permit(), sp never used as scratch
  */
 
 	.text
 	.even
 	.globl	_amigaC2P020
 
-/* args after movem.l d2-d7/a2-a6 (44 bytes), return address (4) and the
-   16 byte scratch area for the group B values */
+/* args: past 16 bytes scratch (group B), 44 movem, 4 ret */
 SRC		= 16+48
 DST		= 16+52
 DELTA	= 16+56
@@ -81,7 +77,7 @@ _amigaC2P020:
 .group:
 	movem.l	(a0)+,d0-d3		/* rows 0..3 (group A) */
 
-	/* pair (0,4) */
+	/* pair (0,4): pass 1 by swap, then pass 4 */
 	move.l	(a0)+,d5
 	swap	d5
 	eor.w	d0,d5
@@ -164,8 +160,8 @@ _amigaC2P020:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
-/* passes 2, 3, 5 on d0-d3 (temp d4), then store to a6 + {5d, d, 4d, 0}
-   (the return address is on the stack: the scratch area is at 4(sp)) */
+/* passes 2, 3, 5 on d0-d3, d4 temp, stores at a6 + 5d/d/4d/0.
+   scratch is at 4(sp) in here, ret addr on top */
 .groupPasses:
 	move.l	d2,d4			/* pass 2: (2,0) (3,1), shift 8 */
 	lsr.l	#8,d4

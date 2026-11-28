@@ -52,7 +52,7 @@
 #include "common/textconsole.h"
 #include "gui/ThemeEngine.h"
 
-// AmigaOS headers last: the NDK inline headers define function-like macros
+// NDK headers last, their inlines are function-like macros
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <exec/semaphores.h>
@@ -65,15 +65,13 @@
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 
-// Library bases are defined here and opened by hand in initBackend(), so
-// that libnix does not auto-open them at startup. This keeps the executable
-// runnable (for --version, --list-engines, --detect...) on systems or
-// emulators without graphics, e.g. amitools' vamos.
+// opened by hand in initBackend(), not by libnix at startup, so --version,
+// --list-engines, --detect etc. still run without graphics (amitools' vamos)
 struct GfxBase *GfxBase = nullptr;
 struct IntuitionBase *IntuitionBase = nullptr;
 
-// Stack size requested from libnix's stack swapping code (linked with
-// -Wl,-u,___stkswap). ScummVM engines need far more than the default 4 KB.
+// for libnix's stack swap (-Wl,-u,___stkswap), the engines need way more
+// than the 4 KB default
 unsigned long __stack = 384 * 1024;
 
 extern struct ExecBase *SysBase;
@@ -151,9 +149,8 @@ void amigaAGABacktrace(const char *label) {
 	if (gDebugLevel <= 0)
 		return;
 
-	// Return addresses point just after a JSR/BSR in our code hunk; the
-	// addresses are logged together with &main for tools/profile.py-style
-	// mapping on the host.
+	// anything in our hunk right after a JSR/BSR. &main is logged too, to map
+	// them on the host the way profile.py does
 	const uint32 codeStart = (uint32)(void *)&main - 0x40000;
 	const uint32 codeEnd = (uint32)(void *)&main + 0x600000;
 	char buffer[256];
@@ -164,6 +161,7 @@ void amigaAGABacktrace(const char *label) {
 		if ((v & 1) || v < codeStart || v >= codeEnd)
 			continue;
 		const uint16 *ins = (const uint16 *)v;
+		// jsr (an), jsr abs.l, bsr.w, bsr.l, jsr d16(an)
 		const bool afterJsr = (ins[-1] & 0xFFC0) == 0x4E80 || (ins[-3] & 0xFFFF) == 0x4EB9 ||
 							  (ins[-2] & 0xFF00) == 0x6100 || (ins[-3] & 0xFFFF) == 0x61FF || (ins[-2] & 0xFFF8) == 0x4EA8;
 		if (!afterJsr)
@@ -174,8 +172,8 @@ void amigaAGABacktrace(const char *label) {
 	amigaAGATrace("%s", buffer);
 }
 
-// The log is written with libnix's stdio, which is not reentrant: only the
-// main task writes it (the audio process keeps counters, traced by update()).
+// libnix stdio isn't reentrant, only the main task logs. The audio process
+// just counts, update() traces that.
 static struct Task *s_mainTask = nullptr;
 
 static bool isMainTask() {
@@ -211,8 +209,8 @@ OSystem_AmigaAGA::~OSystem_AmigaAGA() {
 }
 
 void OSystem_AmigaAGA::shutdownSystem() {
-	// Stop the audio first (it uses chip RAM buffers and audio channels),
-	// then close the screen. AmigaOS does not reclaim any of this on exit.
+	// audio first (chip buffers, channels), then the screen. The OS frees
+	// none of it on exit.
 	delete _mixerManager;
 	_mixerManager = nullptr;
 
@@ -237,13 +235,13 @@ void OSystem_AmigaAGA::initBackend() {
 	if (!(SysBase->AttnFlags & AFF_68020))
 		error("ScummVM AGA needs a 68020 or better CPU");
 
-	// Load address, to map program counters (emulator debugger, profiles) to symbols
+	// load address, to map PCs from the emulator debugger or profiles to symbols
 	amigaAGATrace("main() at %p, main task %p", (void *)&main, (void *)s_mainTask);
 
-	// --debuglevel=4 or more: sample the program counter (see tools/profile.py)
+	// debuglevel >= 4: PC sampler on (tools/profile.py)
 	if (gDebugLevel >= 4) {
 		AmigaAGA::profilerStart();
-		// exec.library jump table, to name the ROM samples (profile.py --lvo)
+		// dump exec's jump table (jmp abs.l = 4EF9) so profile.py --lvo can name ROM samples
 		const UWORD negSize = ((struct Library *)SysBase)->lib_NegSize;
 		for (int lvo = 30; lvo <= negSize - 6; lvo += 6) {
 			const UBYTE *entry = (const UBYTE *)SysBase - lvo;
@@ -259,15 +257,14 @@ void OSystem_AmigaAGA::initBackend() {
 		error("ScummVM AGA needs AmigaOS 3.0 (V39) or better");
 	}
 
-	// AGA modes are normally enabled by SetPatch; when ScummVM is started
-	// from a minimal boot disk (no SetPatch) enable the best chipset here.
+	// SetPatch normally turns AGA on. Booted from a minimal disk without it,
+	// do it here.
 	if (!(GfxBase->ChipRevBits0 & GFXF_AA_ALICE)) {
 		const ULONG before = GfxBase->ChipRevBits0;
 		SetChipRev(SETCHIPREV_BEST);
 		amigaAGATrace("SetChipRev: %02lx -> %02x", (unsigned long)before, (unsigned)GfxBase->ChipRevBits0);
 	}
-	// The 256 colour screen cannot be opened without AGA: that failure is
-	// reported by the graphics manager. Here we only warn early.
+	// just an early warning, the graphics manager reports the real failure
 	if (!(GfxBase->ChipRevBits0 & (GFXF_AA_ALICE | GFXF_AA_LISA)))
 		warning("AGA chipset not detected: the 256 colour screen will probably fail to open");
 
@@ -281,11 +278,10 @@ void OSystem_AmigaAGA::initBackend() {
 				  (unsigned)SysBase->AttnFlags, (unsigned)GfxBase->ChipRevBits0,
 				  (unsigned long)(AvailMem(MEMF_FAST) >> 10), (unsigned long)(AvailMem(MEMF_CHIP) >> 10));
 
-	// Defaults tuned for a 14 MHz 68020: no FM synthesis emulation, low
-	// output rate, no periodic autosave (it causes long pauses).
-	// In the application domain: with --auto-detect the game's domain is
-	// already active here, and a value there would look like the user's
-	// choice to the per-game defaults (amigaaga-gamedefaults.cpp).
+	// 14 MHz 68020 defaults: no OPL emulation, no autosave (long pauses).
+	// Explicitly in the app domain: with --auto-detect the game domain is
+	// already active, and a value there would look like the user's own
+	// choice to amigaaga-gamedefaults.cpp.
 	const Common::String app = Common::ConfigManager::kApplicationDomain;
 	if (!ConfMan.hasKey("opl_driver", app))
 		ConfMan.set("opl_driver", "null", app);
@@ -293,18 +289,16 @@ void OSystem_AmigaAGA::initBackend() {
 		ConfMan.set("music_driver", "null", app);
 	if (!ConfMan.hasKey("autosave_period", app))
 		ConfMan.setInt("autosave_period", 0, app);
-	// GUI: built-in theme, standard renderer and no BDF font scaling. Font
-	// scaling uses floating point maths: with soft-float on a 68020 it made
-	// the first theme load take ~90 seconds.
+	// builtin theme, standard renderer, no BDF font scaling. The scaling is
+	// float maths, with soft-float the first theme load took ~90 s.
 	if (!ConfMan.hasKey("gui_theme"))
 		ConfMan.set("gui_theme", "builtin");
 	if (!ConfMan.hasKey("gui_renderer"))
 		ConfMan.set("gui_renderer", GUI::ThemeEngine::findModeConfigName(GUI::ThemeEngine::kGfxStandard));
 	ConfMan.registerDefault("gui_disable_fixed_font_scaling", true);
 
-	// SCUMM v7 games (Full Throttle, The Dig) would cache up to 6 MB of
-	// resources: size the cache from the memory free at startup (a quarter,
-	// 600 KB .. 6 MB). Can be overridden with amiga_resource_cache=<KB>.
+	// SCUMM v7 (FT, The Dig) would cache up to 6 MB. Take a quarter of the
+	// free memory, 600 KB..6 MB, amiga_resource_cache=<KB> overrides.
 	{
 		const uint32 freeKB = (uint32)(AvailMem(MEMF_ANY) >> 10);
 		ConfMan.registerDefault("amiga_resource_cache", (int)CLIP<uint32>(freeKB / 4, 600, 6144));
@@ -361,7 +355,7 @@ void OSystem_AmigaAGA::delayMillis(uint msecs) {
 		if (elapsed >= msecs)
 			break;
 
-		// Short slices keep the audio double buffer fed
+		// short slices so polled audio gets refilled in time
 		AmigaAGA::timerWait(MIN<uint32>(msecs - elapsed, 10), audioSignals);
 	}
 }
@@ -386,7 +380,7 @@ Common::HardwareInputSet *OSystem_AmigaAGA::getHardwareInputSet() {
 }
 
 void OSystem_AmigaAGA::engineInit() {
-	// Cheapest music device for the engine about to run (see the .cpp)
+	// music device etc., see amigaaga-gamedefaults.cpp
 	AmigaAGA::applyGameDefaults();
 }
 
@@ -396,7 +390,7 @@ void OSystem_AmigaAGA::quit() {
 }
 
 void OSystem_AmigaAGA::fatalError() {
-	// Close the screen first so that the requester is visible
+	// screen has to go first, or the requester ends up behind it
 	delete _mixerManager;
 	_mixerManager = nullptr;
 	delete _graphicsManager;
@@ -413,7 +407,7 @@ void OSystem_AmigaAGA::logMessage(LogMessageType::Type type, const char *message
 	if (type == LogMessageType::kError)
 		snprintf(s_lastErrorMessage, sizeof(s_lastErrorMessage), "%s", message);
 
-	// With --debuglevel, keep a crash-safe log next to the executable
+	// --debuglevel: append + close every time, survives a crash
 	if (gDebugLevel > 0 && isMainTask()) {
 		FILE *f = fopen(kLogFile, "a");
 		if (f) {
@@ -429,7 +423,7 @@ void OSystem_AmigaAGA::logMessage(LogMessageType::Type type, const char *message
 		return;
 	}
 
-	// Started from Workbench: there is no console, use a log file
+	// from Workbench, no console
 	if (!s_logFile)
 		s_logFile = fopen(kLogFile, "w");
 	if (s_logFile) {
@@ -461,16 +455,16 @@ Common::Path OSystem_AmigaAGA::getDefaultLogFileName() {
 }
 
 void OSystem_AmigaAGA::update() {
-	// Timer callbacks may call delayMillis()/pollEvent(): avoid recursion
+	// timer callbacks can call delayMillis()/pollEvent()
 	if (_inUpdate)
 		return;
 	_inUpdate = true;
 
-	// Profiler samples: written every ~2 seconds
+	// profiler flush every ~2 s
 	static uint32 s_lastFlush = 0;
 	const uint32 now = getMillis();
 
-	// Diagnostics: long gaps between updates starve the audio double buffer
+	// long gaps here starve polled audio, log them
 	static uint32 s_lastUpdate = 0;
 	if (s_lastUpdate && now - s_lastUpdate > 150)
 		amigaAGATrace("update gap %u ms", (unsigned)(now - s_lastUpdate));
@@ -480,7 +474,6 @@ void OSystem_AmigaAGA::update() {
 		AmigaAGA::profilerFlush();
 	}
 
-	// Memory trace every ~10 seconds (with --debuglevel)
 	static uint32 s_lastMemTrace = 0;
 	if (gDebugLevel > 0 && now - s_lastMemTrace > 10000) {
 		s_lastMemTrace = now;
@@ -502,12 +495,10 @@ static void removeMathFixAtExit() {
 	AmigaAGA::mathFixRemove();
 }
 
-// ScummVM is built without exceptions, but operator new of libstdc++ still
-// throws std::bad_alloc when memory runs out; nothing catches it, so it ends
-// in std::terminate(), whose default abort() skips the exit list: the audio
-// process would be left running in unloaded code, the screen open and the
-// heap lost until reboot. Leave through fatalError() instead, which stops
-// the audio, closes the screen, shows the message and calls exit().
+// No exceptions in ScummVM, but libstdc++'s operator new still throws
+// bad_alloc when memory runs out. Uncaught, that ends in terminate() and
+// abort(), which skips the exit list: audio process left running in unloaded
+// code, screen open, heap gone until reboot. Leave via fatalError() instead.
 static void amigaTerminate() {
 	static bool inside = false;
 	snprintf(s_lastErrorMessage, sizeof(s_lastErrorMessage), "%s",
@@ -524,16 +515,14 @@ int main(int argc, char *argv[]) {
 	s_mainTask = FindTask(nullptr);
 	std::set_terminate(amigaTerminate);
 
-	// Kickstart 3.1: single precision mul/div of the ROM math library crash
-	// on FPU-less machines; patch them before anything uses floats.
+	// KS 3.1 ROM float mul/div crash without FPU, patch before any float use
 	AmigaAGA::mathFixInstall();
 	atexit(removeMathFixAtExit);
 
-	// Started from Workbench: libnix passes argc == 0 and the WBStartup
-	// message as argv, which ScummVM's command line parser must not see.
-	// A project icon whose default tool is ScummVM (like the "Play" icon
-	// made by the converter), or a game drawer dropped on ScummVM's icon,
-	// starts the game in that drawer: --path=<drawer> --auto-detect.
+	// WB start: libnix gives argc == 0 and the WBStartup msg as argv, keep
+	// that away from the command line parser. A project icon with ScummVM as
+	// default tool (the converter's "Play" icon) or a game drawer dropped on
+	// our icon turns into --path=<drawer> --auto-detect.
 	static char progName[] = "ScummVM";
 	static char autoDetect[] = "--auto-detect";
 	static char wbPathArg[600];
@@ -542,10 +531,10 @@ int main(int argc, char *argv[]) {
 		const struct WBStartup *wbStartup = (const struct WBStartup *)argv;
 		argc = 1;
 		if (wbStartup && wbStartup->sm_NumArgs >= 2 && wbStartup->sm_ArgList[wbStartup->sm_NumArgs - 1].wa_Lock) {
-			// The last selected icon (others, like a disk icon still selected
-			// in another window, come before it). A project: wa_Lock is its
-			// drawer, wa_Name the file. A drawer may come as its own lock with
-			// an empty name, or as parent + name.
+			// last selected icon, anything else still selected (a disk icon
+			// in another window, say) comes before it. Project: wa_Lock is
+			// the drawer, wa_Name the file. A drawer comes as its own lock
+			// with empty name, or as parent lock + name.
 			const struct WBArg *arg = &wbStartup->sm_ArgList[wbStartup->sm_NumArgs - 1];
 			BPTR dirLock = 0;
 			if (arg->wa_Name && arg->wa_Name[0]) {
@@ -553,6 +542,7 @@ int main(int argc, char *argv[]) {
 				BPTR l = Lock(arg->wa_Name, ACCESS_READ);
 				CurrentDir(old);
 				if (l) {
+					// Examine() wants a longword aligned FIB
 					static struct FileInfoBlock fib __attribute__((aligned(4)));
 					if (Examine(l, &fib) && fib.fib_DirEntryType > 0)
 						dirLock = l;
@@ -572,8 +562,8 @@ int main(int argc, char *argv[]) {
 		argv = wbArgv;
 	}
 
-	// Never pop up "Please insert volume" requesters: they would open on the
-	// Workbench screen, hidden behind ours, and block the game.
+	// no "Please insert volume" requesters, they'd open on the WB screen
+	// behind ours and hang the game
 	struct Process *self = (struct Process *)FindTask(nullptr);
 	APTR oldWindowPtr = self->pr_WindowPtr;
 	self->pr_WindowPtr = (APTR)-1;

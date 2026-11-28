@@ -1,13 +1,15 @@
 #!/bin/bash
-# Builds ScummVM 2026.4.0 for classic AmigaOS 3.x / AGA (68020, no FPU).
+# ScummVM 2026.4.0 for AmigaOS 3.x AGA, 68020 without FPU.
 #
-# Usage: ./build.sh [WORKDIR]     (default: ./work)
-# Needs: the toolchain from ./toolchain.sh, curl, unzip, make, python3, g++ (C++17).
-# Result: WORKDIR/dist/ScummVM-AGA/ (the executables of variants.txt, data/,
-# docs, sources), WORKDIR/dist/ScummVM-AGA-2026.4.0.lha (the same with
-# Workbench icons), WORKDIR/dist/ScummVM-AGA-2026.4.0-ADF.zip (installation
-# floppies of ScummVM and ScummVM-v7) and one ScummVM-AGA-2026.4.0-<set>-ADF.zip
-# per add-on executable (ScummVM-Sierra, ScummVM-Fantasy, ...)
+# usage: ./build.sh [WORKDIR]          (default ./work)
+# needs curl, unzip, make, python3, a C++17 g++ and the toolchain
+# (./toolchain.sh, run if it's missing; TOOLCHAIN=<m68k-amigaos prefix> to
+# use another one).  JOBS=n for make -j, default nproc.
+# gives, in WORKDIR/dist:
+#   ScummVM-AGA/                         variants.txt executables, data/, docs, sources
+#   ScummVM-AGA-2026.4.0.lha             the same with WB icons
+#   ScummVM-AGA-2026.4.0-ADF.zip         install floppies, ScummVM + ScummVM-v7
+#   ScummVM-AGA-2026.4.0-<set>-ADF.zip   one per add-on (ScummVM-Sierra, ScummVM-Fantasy, ...)
 set -euo pipefail
 
 HERE=$(dirname "$(realpath "$0")")
@@ -23,11 +25,11 @@ JOBS=${JOBS:-$(nproc)}
 [ -x "$TC/bin/m68k-amigaos-g++" ] || "$HERE/toolchain.sh" "$WORK"
 export PATH=$TC/bin:$PATH
 
-# 1. Sources: official release + our backend + core patch
+# 1. sources: release zip, our backend (src/) on top, then the core patch
 if [ ! -d "$SRC" ]; then
 	mkdir -p "$WORK"
 	[ -f "$WORK/scummvm-$VERSION.zip" ] || curl -fL -o "$WORK/scummvm-$VERSION.zip" "$URL"
-	# the official sources, exactly those of the release (NOTICE.md)
+	# has to be the untouched release zip, see NOTICE.md
 	echo "$SHA256  $WORK/scummvm-$VERSION.zip" | sha256sum -c --quiet || {
 		echo "scummvm-$VERSION.zip: SHA-256 checksum differs from the official sources" >&2
 		exit 1
@@ -37,9 +39,8 @@ if [ ! -d "$SRC" ]; then
 	(cd "$SRC" && patch -p1 < "$HERE/patches/scummvm-$VERSION-amigaaga.patch")
 fi
 
-# 2. Configure and build the executables of variants.txt (68020 soft-float,
-#    libnix): build-aga: SCUMM v0-v6 (ScummVM), build-v7: + v7 (ScummVM-v7,
-#    FT/The Dig), build-sierra: SCI, AGI, DGDS (ScummVM-Sierra), ...
+# 2. one configure + make per variants.txt line, in WORK/build-<dir>
+#    (build-aga = ScummVM, build-v7 = ScummVM-v7, ...), 68020 soft-float, libnix
 export CXXFLAGS="-m68020 -msoft-float -mcrt=nix20 -Uamiga -Uamigaos -Uamigaos3 -Umc68000 -Umc68020"
 export LDFLAGS="-m68020 -msoft-float -mcrt=nix20"
 export ASFLAGS="-m68020"
@@ -68,8 +69,7 @@ while read -r dir exe set engines data desc; do
 	build_variant "$dir" "$engines"
 done < <(variants)
 
-# 3. Package: the executables, the engines' data files, docs and the
-#    corresponding sources (GPL)
+# 3. dist drawer: executables, engine data files, docs and the sources (GPL)
 cd "$WORK/build-aga"
 make amigaagadist
 rm -rf "$WORK/dist"
@@ -87,7 +87,7 @@ while read -r dir exe set engines data desc; do
 		cp "$SRC/dists/engine-data/$f" "$DIST/data/"
 	done
 done < <(variants)
-# The manual in ISO-8859-1 (the Amiga character set)
+# README as ISO-8859-1 for the Amiga
 iconv -f UTF-8 -t ISO-8859-1 "$HERE/dist-files/README-AGA.txt" > "$DIST/README-AGA.txt"
 cp "$HERE/tools/ogg2wav.sh" "$DIST/"
 mkdir -p "$DIST/Source" "$DIST/Source/converter"
@@ -96,8 +96,9 @@ cp -r "$HERE/patches" "$HERE/src" "$HERE/installer" "$HERE/build.sh" "$HERE/tool
 cp -r "$HERE/converter/src" "$HERE/converter/tools" "$HERE/converter/win32" "$HERE/converter/third_party" \
 	"$HERE/converter/build.sh" "$HERE/converter/README.md" "$DIST/Source/converter/"
 
-# 4. Release files: LHA archive with Workbench icons and installation
-#    floppies (ADF) with the "Install-ScummVM" program (installer/install.c)
+# 4. release files.  scummvm-aga-dist writes the .lha with WB icons and the
+#    ADFs (Install-ScummVM from installer/install.c on disk 1), the python
+#    below zips the ADFs, one zip per floppy set
 m68k-amigaos-gcc -mcrt=nix20 -Os -Wall -fomit-frame-pointer -Wl,-u,___stkswap -s \
 	-o "$WORK/Install-ScummVM" "$HERE/installer/install.c"
 S="$HERE/converter/src"

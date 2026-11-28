@@ -23,14 +23,11 @@
 #ifndef PLATFORM_AMIGAAGA_MATHFIX_H
 #define PLATFORM_AMIGAAGA_MATHFIX_H
 
-/**
- * Work around a Kickstart 3.1 bug: in mathieeesingbas.library V40 (ROM), the
- * vector table used on machines WITHOUT an FPU points IEEESPMul and
- * IEEESPDiv into the table itself, so any single precision multiply/divide
- * crashes with a line-F exception (guru 8000000B) on a stock A1200.
- *
- * On FPU-less machines the two vectors are replaced (SetFunction) with
- * software IEEE-754 routines and restored at exit.
+/*
+ * Kickstart 3.1 bug: in the ROM mathieeesingbas.library V40 the vectors used
+ * without FPU have IEEESPMul/IEEESPDiv pointing into the table itself. Any
+ * float mul/div on a stock A1200 dies with a line-F (guru 8000000B).
+ * No FPU: both get SetFunction()ed to soft IEEE code, restored at exit.
  */
 namespace AmigaAGA {
 
@@ -39,7 +36,7 @@ void mathFixRemove();
 
 } // End of namespace AmigaAGA
 
-/** Software IEEE-754 single precision multiply/divide (round to nearest even). */
+// IEEE single mul/div in C, round to nearest even
 extern "C" unsigned long amigaSoftSPMul(unsigned long a, unsigned long b);
 extern "C" unsigned long amigaSoftSPDiv(unsigned long a, unsigned long b);
 

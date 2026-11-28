@@ -25,13 +25,10 @@
 
 #include "backends/modular-backend.h"
 
-/**
- * Native OSystem for classic AmigaOS 3.x on a 68020+ AGA Amiga
- * (A1200/A4000) without RTG, SDL or AHI.
- *
- * Single threaded and polled, like the Atari backend: timers and audio are
- * serviced from update(), which is called by pollEvent(), delayMillis() and
- * updateScreen().
+/*
+ * OSystem for AmigaOS 3.x on 68020+ AGA machines (A1200/A4000), no RTG, SDL
+ * or AHI. Polled like the Atari backend: update() runs the timers and the
+ * polled audio, called from pollEvent(), delayMillis() and updateScreen().
  */
 class OSystem_AmigaAGA final : public ModularMixerBackend, public ModularGraphicsBackend {
 public:
@@ -58,7 +55,6 @@ public:
 	Common::Path getDefaultConfigFileName() override;
 	Common::Path getDefaultLogFileName() override;
 
-	/** Services timers and the audio double buffer. */
 	void update();
 
 private:
@@ -68,16 +64,14 @@ private:
 	bool _inUpdate = false;
 };
 
-/** The running OSystem (g_system cannot be downcast: virtual base). */
+// g_system can't be downcast (virtual base)
 extern OSystem_AmigaAGA *g_amigaAGASystem;
 
-/**
- * Backend trace, written to PROGDIR:scummvm.log when ScummVM runs with
- * --debuglevel (works in release builds, where debug() is compiled out).
- */
+// to PROGDIR:scummvm.log with --debuglevel, also in release builds where
+// debug() is compiled out
 void amigaAGATrace(const char *format, ...) GCC_PRINTF(1, 2);
 
-/** Logs likely return addresses found on the stack (heuristic backtrace). */
+// heuristic backtrace, logs whatever on the stack looks like a return address
 void amigaAGABacktrace(const char *label);
 
 #endif

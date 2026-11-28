@@ -24,9 +24,9 @@
 #define PLATFORM_AMIGAAGA_SLOWMEM_H
 
 /*
- * AmigaOS 3 AGA: big buffers only accessed at audio rate are allocated from
- * chip RAM first (see amigaaga-dlmalloc.cpp), keeping fast RAM for video.
- * Used by the SCUMM engine (iMuse Digital, SMUSH audio) under AMIGAAGA.
+ * Big buffers only read at audio rate, chip RAM first so fast RAM is left
+ * for video (amigaaga-dlmalloc.cpp). SCUMM uses them under AMIGAAGA for
+ * iMuse Digital and SMUSH audio.
  */
 extern "C" void *amigaSlowAlloc(unsigned long size);
 extern "C" void amigaSlowFree(void *ptr);

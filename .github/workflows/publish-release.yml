@@ -1,15 +1,16 @@
 name: Publish release
 
-# Publishes the files of a branch "release/<name>" as a GitHub release, then
-# deletes the branch. The branch is based on main and holds release-files/:
-#   release.conf      TAG=<tag>, TITLE=<title>, TARGET=<commit for a new tag>,
-#                     DELETE_BRANCHES=<other branches to delete, space separated>,
-#                     DELETE_TAGS=<tags to delete, space separated; a tag that
-#                     still has a release is kept>. Without TAG nothing is
-#                     published: the run only does the deletions.
-#   release-notes.md  optional: the description of a new release, or the new one
-#   any other file    attached to the release (a file with the same name is replaced)
-# A SHA256SUMS.txt, if present, is checked against the files before publishing.
+# Push a branch release/<name> (off main) with a release-files/ dir: its
+# files become a GitHub release, then the branch is deleted.
+#   release.conf      TAG=<tag>  TITLE=<title, default the tag>
+#                     TARGET=<commit for a new tag, default main>
+#                     DELETE_BRANCHES=<more branches to delete, space separated>
+#                     DELETE_TAGS=<tags to delete, space separated, kept if
+#                     they still have a release>
+#                     no TAG, no release, only the deletions
+#   release-notes.md  optional, release text (replaces the old one on an update)
+#   anything else     uploaded to the release, same name = replaced
+# SHA256SUMS.txt, if there, is checked first.
 
 on:
   push:
@@ -36,7 +37,7 @@ jobs:
           TAG=$(conf TAG); TITLE=$(conf TITLE); TARGET=$(conf TARGET)
           [ -n "$TAG" ] || { echo "No TAG in release.conf: nothing to publish"; exit 0; }
           mapfile -t FILES < <(ls -1 | grep -v -x -e release.conf -e release-notes.md || true)
-          # check the files of this branch that SHA256SUMS.txt lists (the others are already in the release)
+          # only the listed files that are in this branch, the rest is already in the release
           if [ -f SHA256SUMS.txt ]; then
             : > "$RUNNER_TEMP/sums"
             while read -r sum name; do

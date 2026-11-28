@@ -25,24 +25,19 @@
 
 #include "common/scummsys.h"
 
-/**
- * Thin wrapper around timer.device (UNIT_MICROHZ), kept in its own
- * translation unit so that <devices/timer.h> never meets <sys/time.h>.
- */
+// timer.device, UNIT_MICROHZ. Own file so <devices/timer.h> never meets
+// <sys/time.h>.
 namespace AmigaAGA {
 
 bool timerOpen();
 void timerClose();
 bool timerIsOpen();
 
-/** Milliseconds elapsed since timerOpen() (0 if the timer is not open). */
+// ms since timerOpen(), 0 if not open
 uint32 timerMillis();
 
-/**
- * Sleeps for up to @p msecs milliseconds without busy waiting. Returns early
- * if one of @p extraSignals arrives; the received extra signals are returned
- * (and stay set, so their owners still see them).
- */
+// Wait()s up to msecs, less if one of extraSignals comes in. Returns the
+// extra signals that arrived, still set for their owners.
 uint32 timerWait(uint32 msecs, uint32 extraSignals);
 
 } // End of namespace AmigaAGA
