@@ -19,7 +19,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Publish the release
         env:
@@ -33,7 +33,14 @@ jobs:
           TAG=$(conf TAG); TITLE=$(conf TITLE); TARGET=$(conf TARGET); DELETE=$(conf DELETE_BRANCHES)
           [ -n "$TAG" ] || { echo "release.conf: TAG missing"; exit 1; }
           mapfile -t FILES < <(ls -1 | grep -v -x -e release.conf -e release-notes.md || true)
-          if [ -f SHA256SUMS.txt ]; then sha256sum -c --ignore-missing SHA256SUMS.txt; fi
+          # check the files of this branch that SHA256SUMS.txt lists (the others are already in the release)
+          if [ -f SHA256SUMS.txt ]; then
+            : > "$RUNNER_TEMP/sums"
+            while read -r sum name; do
+              if [ -f "$name" ]; then echo "$sum  $name" >> "$RUNNER_TEMP/sums"; fi
+            done < SHA256SUMS.txt
+            if [ -s "$RUNNER_TEMP/sums" ]; then sha256sum -c "$RUNNER_TEMP/sums"; fi
+          fi
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
             echo "Updating release $TAG"
             if [ ${#FILES[@]} -gt 0 ]; then gh release upload "$TAG" "${FILES[@]}" --repo "$REPO" --clobber; fi
