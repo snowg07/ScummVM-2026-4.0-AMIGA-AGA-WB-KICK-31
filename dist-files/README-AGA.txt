@@ -324,6 +324,21 @@ Testing on real hardware still has to be done: please report any
 problems, attaching PROGDIR:scummvm.log (start with --debuglevel=1).
 
 
+THANKS
+------
+- The ScummVM team, for ScummVM itself.
+- NovaCoder, whose AGA port of ScummVM 1.6 (on Aminet) showed that it
+  could be done. It was studied for ideas only, no code was taken.
+- Mikael Kalms, whose chunky-to-planar routines are the reference on the
+  Amiga. The c2p here is written from scratch but uses the same merge
+  technique.
+- Stefan "Bebbo" Franke for amiga-gcc and libnix, and the maintainers of
+  the amigadev/crosstools image.
+- Doug Lea (dlmalloc), Sean Barrett (stb_vorbis), David Reid (dr_mp3,
+  dr_flac), Jean-loup Gailly and Mark Adler (zlib), Haruhiko Okumura
+  (ar002, the LHA compression).
+- Everyone in the Amiga community who tested the port and reported bugs.
+
 LICENSE AND SOURCES
 -------------------
 ScummVM is copyrighted by its developers (see COPYRIGHT and AUTHORS) and

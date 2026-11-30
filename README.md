@@ -74,6 +74,14 @@ On the host: c2p against a reference, the software IEEE mul/div against the FPU 
 - The first opening of the ScummVM menu takes about 25 seconds (theme parsing).
 - Not yet tried on real hardware.
 
+## Thanks
+- The ScummVM team, for ScummVM itself.
+- NovaCoder, whose AGA port of ScummVM 1.6 (on Aminet) showed that it could be done. It was studied for ideas only, no code was taken ([notes](docs/novacoder-port.md)).
+- Mikael Kalms, whose chunky-to-planar routines are the reference on the Amiga. The c2p here is written from scratch but uses the same merge technique.
+- Stefan "Bebbo" Franke for amiga-gcc and libnix, and the maintainers of the `amigadev/crosstools` image.
+- Doug Lea (dlmalloc), Sean Barrett (stb_vorbis), David Reid (dr_mp3, dr_flac), Jean-loup Gailly and Mark Adler (zlib), Haruhiko Okumura (ar002, the LHA compression).
+- Everyone in the Amiga community who tested the port and reported bugs.
+
 ## License
 GPL version 3 or later ([`LICENSE`](LICENSE)), like ScummVM. ScummVM is copyright of its developers; the changes and new files are © 2026 Danny Ghost. [`NOTICE.md`](NOTICE.md) lists the changed ScummVM files, the official sources with their SHA-256 and the third-party licenses. The `.lha` package and the floppies carry the corresponding sources in `Source/`.
 
