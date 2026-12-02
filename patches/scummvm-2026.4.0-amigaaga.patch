@@ -111,11 +111,77 @@ index 581c2d95..70cdab19 100644
  		if (volL != 0) {
  			if (volL != Audio::Mixer::kMaxMixerVolume)
  				outL = (inL * (int)volL_val) / Audio::Mixer::kMaxMixerVolume;
+diff --git a/backends/midi/camd.cpp b/backends/midi/camd.cpp
+index b2cf4022..cb9520de 100644
+--- a/backends/midi/camd.cpp
++++ b/backends/midi/camd.cpp
+@@ -24,7 +24,7 @@
+ 
+ #include "common/scummsys.h"
+ 
+-#if defined(__amigaos4__) || defined(__MORPHOS__)
++#if defined(__amigaos4__) || defined(__MORPHOS__) || defined(AMIGAAGA)
+ 
+ #include "common/textconsole.h"
+ #include "common/error.h"
+@@ -38,6 +38,12 @@
+ #include <proto/exec.h>
+ #include <proto/dos.h>
+ 
++#if defined(AMIGAAGA)
++// AmigaOS 3 AGA port: the inline calls of the NDK go through the global
++// CamdBase, kept equal to _CamdBase while the driver is open
++struct Library *CamdBase = NULL;
++#endif
++
+ /*
+  * CAMD sequencer driver
+  * Mostly cut'n'pasted from FreeSCI by Christoph Reichenbach
+@@ -70,7 +76,7 @@ MidiDriver_CAMD::MidiDriver_CAMD()
+ #if defined(__amigaos4__)
+ 	: _isOpen(false), _CamdBase(NULL), _ICamd(NULL), _midi_link(NULL) {
+ #else
+-	: _isOpen(false), _CamdBase(NULL), _midi_link(NULL) {
++	: _isOpen(false), _CamdBase(NULL), _midi_node(NULL), _midi_link(NULL) {
+ #endif
+ }
+ 
+@@ -82,6 +88,9 @@ int MidiDriver_CAMD::open() {
+ 	_CamdBase = IExec->OpenLibrary("camd.library", 36L);
+ #else
+ 	_CamdBase = OpenLibrary("camd.library", 36L);
++#endif
++#if defined(AMIGAAGA)
++	CamdBase = _CamdBase;
+ #endif
+ 	if (!_CamdBase) {
+ 		error("Could not open 'camd.library'");
+@@ -235,7 +244,9 @@ void MidiDriver_CAMD::closeAll() {
+ 		_CamdBase = NULL;
+ #else
+ 
+-		FlushMidi(_midi_node);
++		// AmigaOS 3 AGA port: no node yet if CreateMidi failed
++		if (_midi_node)
++			FlushMidi(_midi_node);
+ 		if (_midi_link) {
+ 			RemoveMidiLink(_midi_link);
+ 			_midi_link = NULL;
+@@ -247,6 +258,9 @@ void MidiDriver_CAMD::closeAll() {
+ 
+ 		CloseLibrary(_CamdBase);
+ 		_CamdBase = NULL;
++#if defined(AMIGAAGA)
++		CamdBase = NULL;
++#endif
+ #endif
+ 	}
+ 	_isOpen = false;
 diff --git a/backends/module.mk b/backends/module.mk
-index 02a21d2f..bd457965 100644
+index 02a21d2f..5cd19d7f 100644
 --- a/backends/module.mk
 +++ b/backends/module.mk
-@@ -428,6 +428,17 @@ MODULE_OBJS += \
+@@ -428,6 +428,18 @@ MODULE_OBJS += \
  	plugins/3ds/3ds-provider.o
  endif
  
@@ -127,12 +193,26 @@ index 02a21d2f..bd457965 100644
 +	graphics/amigaaga/amigaaga-graphics.o \
 +	graphics/amigaaga/amigaaga-c2p.o \
 +	graphics/amigaaga/amigaaga-c2p-020.o \
++	midi/camd.o \
 +	mixer/amigaaga/amigaaga-mixer.o
 +endif
 +
  ifeq ($(BACKEND),atari)
  MODULE_OBJS += \
  	audiocd/atari/atari-audiocd.o \
+diff --git a/base/plugins.cpp b/base/plugins.cpp
+index b29ed060..85b3078b 100644
+--- a/base/plugins.cpp
++++ b/base/plugins.cpp
+@@ -124,7 +124,7 @@ public:
+ 		#if defined(IRIX)
+ 		LINK_PLUGIN(DMEDIA)
+ 		#endif
+-		#if defined(__amigaos4__) || defined(__MORPHOS__)
++		#if defined(__amigaos4__) || defined(__MORPHOS__) || defined(AMIGAAGA)
+ 		LINK_PLUGIN(CAMD)
+ 		#endif
+ 		#if defined(RISCOS)
 diff --git a/base/version.cpp b/base/version.cpp
 index 026a7b60..ab6e1bb8 100644
 --- a/base/version.cpp
@@ -479,10 +559,25 @@ index 80c6d430..ea4b936f 100644
  	byte _codeCur[256];
  
 diff --git a/engines/engine.cpp b/engines/engine.cpp
-index 8c55932d..f810b353 100644
+index 8c55932d..3486dfe6 100644
 --- a/engines/engine.cpp
 +++ b/engines/engine.cpp
-@@ -444,7 +444,9 @@ int initGraphicsAny(const Graphics::ModeWithFormatList &modes, int start) {
+@@ -164,7 +164,14 @@ Engine::Engine(OSystem *syst)
+ 	g_engine = this;
+ 	_quitRequested = false;
+ 	Common::setErrorOutputFormatter(defaultOutputFormatter);
++#ifndef AMIGAAGA
+ 	Common::setErrorHandler(defaultErrorHandler);
++#else
++	// AmigaOS 3 AGA port: no debugger on error(). Its text console waits for
++	// input on the Shell (none from Workbench) and the game just looks
++	// frozen; fatalError() closes the screen and shows the message instead.
++	Common::setErrorHandler(nullptr);
++#endif
+ 
+ 	// FIXME: Get rid of the following again. It is only here
+ 	// temporarily. We really should never run with a non-working Mixer,
+@@ -444,7 +451,9 @@ int initGraphicsAny(const Graphics::ModeWithFormatList &modes, int start) {
  
  		gfxError = g_system->endGFXTransaction();
  
@@ -493,7 +588,7 @@ index 8c55932d..f810b353 100644
  			splashScreen();
  
  		if (gfxError == OSystem::kTransactionSuccess)
-@@ -504,7 +506,7 @@ void initGraphics3d(int width, int height) {
+@@ -504,7 +513,7 @@ void initGraphics3d(int width, int height) {
  		g_system->initSize(width, height);
  	OSystem::TransactionError gfxError = g_system->endGFXTransaction();
  

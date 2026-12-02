@@ -25,6 +25,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `backends/module.mk`
   - `base/version.cpp`
 - core:
+  - `base/plugins.cpp`
   - `common/compression/unarj.cpp`
   - `common/debug.cpp`
   - `common/hashmap.cpp`
@@ -35,6 +36,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `audio/mods/paula.cpp`
   - `audio/mods/paula.h`
   - `audio/rate.cpp`
+  - `backends/midi/camd.cpp`
 - engines:
   - `engines/access/access.cpp`
   - `engines/agi/sound_pcjr.h`

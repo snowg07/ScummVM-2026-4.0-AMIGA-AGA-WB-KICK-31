@@ -230,6 +230,24 @@ section [scummvm]:
 With a 68030/040/060 you can try setting "adlib" as the music device in
 the options.
 
+Real MIDI (CAMD): with a MIDI interface and a Roland MT-32, an mt32-pi, a
+Sound Canvas or another General MIDI module, ScummVM can send the music
+of the PC games to it through CAMD. It costs almost no CPU time. You need
+camd.library in LIBS: and the CAMD driver of your MIDI interface in
+DEVS:Midi/. ScummVM uses the first CAMD output port whose name contains
+"out" (for example "out.0"); to choose another one:
+  SetEnv DefMidiOut <port name>      (copy ENV:DefMidiOut to ENVARC: to
+                                      keep it)
+Then in scummvm.ini, section [scummvm] (or in Options > Audio and MIDI):
+  music_driver=camd
+  native_mt32=true      for a real MT-32 or an mt32-pi in MT-32 mode
+  native_mt32=false     for General MIDI (mt32-pi in GM mode, SC-55, ...)
+Games with MT-32 music (Sierra SCI, Monkey Island 2, Indiana Jones 4,
+Kyrandia, ...) sound best with native_mt32=true and an MT-32 or mt32-pi.
+If camd.library is missing, ScummVM stops with "Could not open
+'camd.library'". CAMD support is new and has not been tested on real
+hardware yet: please report how it works.
+
 
 KEYS
 ----

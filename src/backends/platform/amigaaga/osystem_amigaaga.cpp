@@ -433,6 +433,11 @@ void OSystem_AmigaAGA::logMessage(LogMessageType::Type type, const char *message
 }
 
 void OSystem_AmigaAGA::messageBox(LogMessageType::Type type, const char *message) {
+	// error() calls fatalError() next, which shows the message once the
+	// screen is closed. On the double-buffered game screen a requester is
+	// never seen and ScummVM looks frozen.
+	if (type == LogMessageType::kError)
+		return;
 	showRequester("ScummVM", message);
 }
 

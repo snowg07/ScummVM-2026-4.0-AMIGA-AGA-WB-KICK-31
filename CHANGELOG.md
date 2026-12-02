@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (CAMD test build)
+- Real MIDI output through CAMD (`music_driver=camd`), for a Roland MT-32, an mt32-pi or General MIDI modules on a MIDI interface. ScummVM's own CAMD driver, so far only built for AmigaOS 4 and MorphOS, is now also built for AmigaOS 3.
+- When a game stops with an error, the screen now closes and the message is shown. Before, ScummVM opened its text debugger, which waits for input on the Shell, and the game just looked frozen.
+
 ## 2026.4.0-aga4 (2026-11-28)
 - SCUMM games: the game's own menu (F5) took up to a minute to appear on a 68020, long enough to look like a freeze. Two causes: the save thumbnail, scaled down with software floating point, and the ScummVM GUI theme, loaded just to read the menu texts. Now the menu opens in a couple of seconds.
 - Saved games no longer have a thumbnail picture. Older saves still load.
