@@ -4,6 +4,8 @@ name: Publish release
 # files become a GitHub release, then the branch is deleted.
 #   release.conf      TAG=<tag>  TITLE=<title, default the tag>
 #                     TARGET=<commit for a new tag, default main>
+#                     PRERELEASE=true  for a test build: marked pre-release,
+#                     not latest
 #                     DELETE_BRANCHES=<more branches to delete, space separated>
 #                     DELETE_RELEASES=<old releases to delete with their tags,
 #                     space separated, only after a successful publish>
@@ -37,6 +39,8 @@ jobs:
           cd release-files
           conf() { sed -n "s/^$1=//p" release.conf | head -n 1; }
           TAG=$(conf TAG); TITLE=$(conf TITLE); TARGET=$(conf TARGET)
+          KIND=(--latest)
+          if [ "$(conf PRERELEASE)" = true ]; then KIND=(--prerelease --latest=false); fi
           [ -n "$TAG" ] || { echo "No TAG in release.conf: nothing to publish"; exit 0; }
           mapfile -t FILES < <(ls -1 | grep -v -x -e release.conf -e release-notes.md || true)
           # only the listed files that are in this branch, the rest is already in the release
@@ -57,7 +61,7 @@ jobs:
             NOTES=(--notes "")
             if [ -f release-notes.md ]; then NOTES=(--notes-file release-notes.md); fi
             gh release create "$TAG" --repo "$REPO" --target "${TARGET:-main}" --title "${TITLE:-$TAG}" \
-              "${NOTES[@]}" --latest "${FILES[@]}"
+              "${NOTES[@]}" "${KIND[@]}" "${FILES[@]}"
           fi
           gh release view "$TAG" --repo "$REPO"
 
