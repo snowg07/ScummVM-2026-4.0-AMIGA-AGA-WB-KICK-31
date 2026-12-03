@@ -369,11 +369,11 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 				if (!claim(out))
 					continue;
 				Bytes data = src->open(e)->readAll();
-				const Bytes wav = convertTrackToWav8(data.data(), data.size(), audioFormatFromExtension(ext), disp);
+				const Bytes wav = convertTrackToWav8(data.data(), data.size(), audioFormatFromExtension(ext), disp, opt.audioRate);
 				makeDirs(dirName(stagePath(out)));
 				writeWholeFile(stagePath(out), wav);
-				rep.info(format("  audio track %s -> %s (8 bit, 11025 Hz, %u KB)", disp.c_str(),
-								latin1ToUtf8(out).c_str(), (unsigned)(wav.size() >> 10)));
+				rep.info(format("  audio track %s -> %s (8 bit, %d Hz, %u KB)", disp.c_str(),
+								latin1ToUtf8(out).c_str(), opt.audioRate, (unsigned)(wav.size() >> 10)));
 			} else if (engine == "queen" && toLower(baseName(rel)) == "queen.1c" && e.size > 15) {
 				const std::string out = amigaPath(rel);
 				if (!claim(out))
@@ -421,11 +421,11 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 				makeDirs(dirName(stagePath(out)));
 				Reporter sub = rep;
 				sub.progress = [&](double fr, const std::string &w) { rep.step(0.6 * done / std::max<uint64_t>(total, 1), w + format(" (%.0f%%)", fr * 100)); };
-				const int n = rebuildMonsterSou(*ra, f, stagePath(out), sub);
+				const int n = rebuildMonsterSou(*ra, f, stagePath(out), sub, opt.audioRate);
 				ra.reset();
 				if (!tmp.empty())
 					removeFile(tmp);
-				rep.info(format("  speech %s -> %s: %d sounds rebuilt (8 bit, 11025 Hz)", disp.c_str(), latin1ToUtf8(out).c_str(), n));
+				rep.info(format("  speech %s -> %s: %d sounds rebuilt (8 bit, %d Hz)", disp.c_str(), latin1ToUtf8(out).c_str(), n, opt.audioRate));
 			} else {
 				const std::string out = amigaPath(rel);
 				if (!claim(out))
@@ -513,6 +513,10 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 
 	// ---- LHA
 	PartialOutput lhaOut, hdfOut, standaloneOut;
+	// ScummVM-AGA reads it when started from the Play icon
+	std::vector<std::string> playToolTypes;
+	if (opt.audioRate != 11025)
+		playToolTypes.push_back(format("OUTPUT_RATE=%d", opt.audioRate));
 	if (opt.makeLha) {
 		rep.step(base, "Creating the LHA archive");
 		res.lhaPath = joinPath(opt.outputDir, latin1ToUtf8(name) + ".lha");
@@ -521,7 +525,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 		lha.addData(name + ".info", makeIcon(IconKind::Drawer));
 		lha.addDirectory(name);
 		addGameTree(lha, base, base + span, "");
-		lha.addData(name + "/Play.info", makeIcon(IconKind::Project, "ScummVM:" + res.executable));
+		lha.addData(name + "/Play.info", makeIcon(IconKind::Project, "ScummVM:" + res.executable, playToolTypes));
 		lha.close();
 		rep.info("Created " + res.lhaPath);
 		base += span;
@@ -552,7 +556,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 			else
 				img.addFile(name + "/" + a, joinPath(gameDir, rel));
 		}
-		img.addData(name + "/Play.info", makeIcon(IconKind::Project, volume + ":" + res.executable));
+		img.addData(name + "/Play.info", makeIcon(IconKind::Project, volume + ":" + res.executable, playToolTypes));
 		// room for saves and config: 10% of the game, at least 2 MB
 		const uint64_t freeBytes = std::max<uint64_t>(2 * 1024 * 1024, res.gameBytes / 10);
 		Reporter sub = rep;
@@ -585,7 +589,7 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 			"  ScummVM/" + res.executable + " --path=<this drawer> --auto-detect\n"
 			"\n"
 			"Prepared by the ScummVM-AGA Converter.\n"));
-		lha.addData(name + "/Play.info", makeIcon(IconKind::Project, "ScummVM/" + res.executable));
+		lha.addData(name + "/Play.info", makeIcon(IconKind::Project, "ScummVM/" + res.executable, playToolTypes));
 		lha.addData(svm + ".info", makeIcon(IconKind::Drawer));
 		lha.addDirectory(svm);
 		std::set<std::string> dirs;

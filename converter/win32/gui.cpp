@@ -9,7 +9,7 @@
  * output folder and formats; the conversion runs in a worker thread.
  *
  * Two or more arguments run it from the command prompt:
- *   ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
+ *   ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]
  * One argument (a file dropped on the .exe icon): the window opens with it.
  */
 
@@ -68,7 +68,7 @@ std::wstring parentDir(const std::wstring &path) {
 enum {
 	IDC_DROP = 100, IDC_INPUT, IDC_BROWSE_IN, IDC_OUTPUT, IDC_BROWSE_OUT, IDC_NAME,
 	IDC_LHA, IDC_HDF, IDC_STANDALONE, IDC_START, IDC_OPEN, IDC_PROGRESS, IDC_LOG, IDC_LBL_IN, IDC_LBL_OUT,
-	IDC_LBL_NAME, IDC_LBL_FMT, IDC_STATUS
+	IDC_LBL_NAME, IDC_LBL_FMT, IDC_STATUS, IDC_AUDIO22, IDC_LBL_AUDIO
 };
 
 enum {
@@ -77,7 +77,7 @@ enum {
 	WM_APP_DONE					// wParam: 1 ok, 0 error; lParam: std::wstring* summary
 };
 
-HWND g_wnd, g_drop, g_input, g_output, g_name, g_lha, g_hdf, g_standalone, g_start, g_open, g_progress, g_log, g_status;
+HWND g_wnd, g_drop, g_input, g_output, g_name, g_lha, g_hdf, g_standalone, g_audio22, g_start, g_open, g_progress, g_log, g_status;
 HFONT g_font, g_bigFont;
 HBRUSH g_dropBrush;
 int g_dpi = 96;
@@ -114,7 +114,7 @@ void setInput(const std::wstring &path) {
 
 void setRunning(bool running) {
 	SetWindowTextW(g_start, running ? L"Cancel" : L"Convert");
-	for (HWND h : { g_input, g_output, g_name, g_lha, g_hdf, g_standalone })
+	for (HWND h : { g_input, g_output, g_name, g_lha, g_hdf, g_standalone, g_audio22 })
 		EnableWindow(h, !running);
 	EnableWindow(GetDlgItem(g_wnd, IDC_BROWSE_IN), !running);
 	EnableWindow(GetDlgItem(g_wnd, IDC_BROWSE_OUT), !running);
@@ -202,6 +202,8 @@ void startOrCancel() {
 	job->opt.makeLha = lha;
 	job->opt.makeHdf = hdf;
 	job->opt.makeStandalone = standalone;
+	if (SendMessageW(g_audio22, BM_GETCHECK, 0, 0) == BST_CHECKED)
+		job->opt.audioRate = 22050;
 	job->opt.payload = conv::payloadData();
 	job->opt.payloadSize = conv::payloadSize();
 	g_lastOutput = out;
@@ -308,6 +310,9 @@ void layout() {
 	MoveWindow(g_hdf, m + lw, y, w - lw, lh, TRUE);
 	y += lh;
 	MoveWindow(g_standalone, m + lw, y, w - lw, lh, TRUE);
+	y += lh + S(6);
+	MoveWindow(GetDlgItem(g_wnd, IDC_LBL_AUDIO), m, y + S(3), lw, lh, TRUE);
+	MoveWindow(g_audio22, m + lw, y, w - lw, lh, TRUE);
 	y += lh + S(10);
 	MoveWindow(g_start, m, y, S(120), S(30), TRUE);
 	MoveWindow(g_open, m + S(120) + gap, y, S(150), S(30), TRUE);
@@ -346,6 +351,9 @@ void createControls() {
 	g_lha = make(L"BUTTON", L"LHA archive, to unpack on the Amiga 1200", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_LHA);
 	g_hdf = make(L"BUTTON", L"HDF hard disk with ScummVM included (WinUAE, Amiga Forever)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_HDF);
 	g_standalone = make(L"BUTTON", L"LHA archive with ScummVM included (nothing to install on the Amiga)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_STANDALONE);
+	make(L"STATIC", L"Audio:", 0, IDC_LBL_AUDIO);
+	// off by default: 11025 Hz is what a 68020 can afford
+	g_audio22 = make(L"BUTTON", L"Audio 22050 Hz (68030 or better; 11025 Hz for the 68020)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_AUDIO22);
 	SendMessageW(g_lha, BM_SETCHECK, BST_CHECKED, 0);
 	SendMessageW(g_hdf, BM_SETCHECK, BST_CHECKED, 0);
 	g_start = make(L"BUTTON", L"Convert", BS_DEFPUSHBUTTON | WS_TABSTOP, IDC_START);
@@ -379,7 +387,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	case WM_GETMINMAXINFO: {
 		MINMAXINFO *mmi = (MINMAXINFO *)lp;
 		mmi->ptMinTrackSize.x = S(560);
-		mmi->ptMinTrackSize.y = S(500);
+		mmi->ptMinTrackSize.y = S(530);
 		return 0;
 	}
 	case WM_CTLCOLORSTATIC:
@@ -499,11 +507,13 @@ int runCommandLine(int argc, wchar_t **argv) {
 			opt.makeHdf = false;
 		else if (a == L"--standalone")
 			opt.makeStandalone = true;
+		else if (a == L"--audio-22050")
+			opt.audioRate = 22050;
 		else
 			pos.push_back(a);
 	}
 	if (pos.size() != 2) {
-		conPrint(L"\r\nUsage: ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]\r\n");
+		conPrint(L"\r\nUsage: ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]\r\n");
 		return 2;
 	}
 	opt.input = toUtf8(pos[0]);
@@ -553,7 +563,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 	wc.lpszClassName = L"ScummVMAGAConverter";
 	RegisterClassExW(&wc);
 	HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, wc.lpszClassName, L"ScummVM-AGA Converter", WS_OVERLAPPEDWINDOW,
-								CW_USEDEFAULT, CW_USEDEFAULT, S(720), S(620), nullptr, nullptr, inst, nullptr);
+								CW_USEDEFAULT, CW_USEDEFAULT, S(720), S(650), nullptr, nullptr, inst, nullptr);
 	if (argv && argc == 2)
 		setInput(argv[1]);
 	if (argv)

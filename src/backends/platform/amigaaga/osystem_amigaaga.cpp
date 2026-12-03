@@ -64,6 +64,11 @@
 #include <proto/dos.h>
 #include <proto/graphics.h>
 #include <proto/intuition.h>
+// icon.library only for the Play icon's tool types: own base, opened and
+// closed around the lookup
+static struct Library *s_iconBase = nullptr;
+#define ICON_BASE_NAME s_iconBase
+#include <proto/icon.h>
 
 // opened by hand in initBackend(), not by libnix at startup, so --version,
 // --list-engines, --detect etc. still run without graphics (amitools' vamos)
@@ -511,6 +516,27 @@ static void amigaTerminate() {
 	exit(20);
 }
 
+// OUTPUT_RATE tool type of the project icon in 'arg', 0 if missing or
+// outside what Paula can play
+static int outputRateToolType(const struct WBArg *arg) {
+	int rate = 0;
+	s_iconBase = OpenLibrary("icon.library", 36);
+	if (!s_iconBase)
+		return 0;
+	BPTR old = CurrentDir(arg->wa_Lock);
+	struct DiskObject *dobj = GetDiskObject((STRPTR)arg->wa_Name);
+	CurrentDir(old);
+	if (dobj) {
+		const char *value = (const char *)FindToolType((CONST_STRPTR *)(void *)dobj->do_ToolTypes, (CONST_STRPTR)"OUTPUT_RATE");
+		if (value)
+			rate = atoi(value);
+		FreeDiskObject(dobj);
+	}
+	CloseLibrary(s_iconBase);
+	s_iconBase = nullptr;
+	return (rate >= 4000 && rate <= 28000) ? rate : 0;
+}
+
 int main(int argc, char *argv[]) {
 	s_mainTask = FindTask(nullptr);
 	std::set_terminate(amigaTerminate);
@@ -526,7 +552,8 @@ int main(int argc, char *argv[]) {
 	static char progName[] = "ScummVM";
 	static char autoDetect[] = "--auto-detect";
 	static char wbPathArg[600];
-	static char *wbArgv[] = { progName, nullptr, nullptr, nullptr };
+	static char outputRateArg[32];
+	static char *wbArgv[] = { progName, nullptr, nullptr, nullptr, nullptr };
 	if (argc == 0) {
 		const struct WBStartup *wbStartup = (const struct WBStartup *)argv;
 		argc = 1;
@@ -555,6 +582,13 @@ int main(int argc, char *argv[]) {
 				wbArgv[1] = wbPathArg;
 				wbArgv[2] = autoDetect;
 				argc = 3;
+				// OUTPUT_RATE=22050 on the Play icon: the converter writes it
+				// when the game's audio was converted at 22050 Hz
+				const int rate = dirLock ? 0 : outputRateToolType(arg);
+				if (rate) {
+					snprintf(outputRateArg, sizeof(outputRateArg), "--output-rate=%d", rate);
+					wbArgv[argc++] = outputRateArg;
+				}
 			}
 			if (dirLock)
 				UnLock(dirLock);

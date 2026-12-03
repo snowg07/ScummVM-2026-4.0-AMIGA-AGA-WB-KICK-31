@@ -14,6 +14,7 @@ Drop the ZIP with the game (data files, audio, everything) on the window and you
 - Games that can't run are refused with the reason: The Curse of Monkey Island, Humongous games, SCI32, 640x480 or 16-bit games, engines not in the port, compressed SAN videos and BUN files.
 - Copying keeps subfolders (`DATA/`, `VIDEO/`, ...), skips installers and the DOSBox/ScummVM of the digital editions, cuts names to 30 characters (the game drawer to 25, so its `.info` fits) and replaces characters AmigaDOS doesn't accept. DOS/Windows executables are kept only for engines that read them (TROLL.EXE, Cruise for a Corpse's `.OVL`, ...).
 - `.ogg`/`.mp3`/`.flac`/`.wav` tracks become 8-bit mono WAV at 11025 Hz, what Paula plays without decoding (stb_vorbis, dr_mp3, dr_flac, filtered resampling).
+- "Audio 22050 Hz" (`--audio-22050`, off by default) converts tracks and SCUMM speech at 22050 Hz instead, for a 68030 or better: clearer sound, twice the size. The "Play" icon then gets the tool type `OUTPUT_RATE=22050`, so ScummVM-AGA plays that game at 22050 Hz (needs ScummVM-AGA 2026.4.0-aga5 or later; older versions play it at 11025 Hz).
 - ScummVM Tools audio for SCUMM (`monster.so3`, `.sog`, `.sof`) is turned back into the original uncompressed `MONSTER.SOU`.
 - Flight of the Amazon Queen CD with a compressed `queen.1c` (the freeware versions from scummvm.org) gets its speech rebuilt as on the CD, 8 bit 11840 Hz. The Italian version is 6745 clips, from 98 to 191 MB, in about 15 seconds.
 - Other ScummVM Tools audio (`.cmp`, `.vog`, Simon/Kyrandia/ITE/Tucker/Discworld tracks, compressed SCI `resource.aud`, ...) is skipped with a warning asking for the original files.
@@ -22,14 +23,14 @@ Drop the ZIP with the game (data files, audio, everything) on the window and you
 - The HDF and the standalone LHA include `Sources.txt` with the license and where the sources are.
 
 ## Usage
-On Windows just run `ScummVM-AGA-Converter.exe`: drag the ZIP into the window (or onto the exe, or use "Browse..."), pick the output folder and the formats (standalone is off by default) and press "Convert".
+On Windows just run `ScummVM-AGA-Converter.exe`: drag the ZIP into the window (or onto the exe, or use "Browse..."), pick the output folder and the formats (standalone is off by default) and press "Convert". Leave "Audio 22050 Hz" off for a 68020.
 
 Windows SmartScreen may warn about the exe the first time, because it is new and not code-signed: click "More info" and then "Run anyway". The program is built from the sources in this repository (see Building).
 
 Command line, Windows or Linux:
 ```
-ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
-scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone]
+ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]
+scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]
 scummvm-aga-conv             <game.zip|folder> --detect
 ```
 `--detect` only prints the engine, executable and folder of the game it found.

@@ -22,6 +22,9 @@ struct Options {
 	// <name>-standalone.lha, with its own copy of ScummVM
 	bool makeStandalone = false;
 	bool detectOnly = false;	// identify only, nothing is written
+	// music and speech: 11025 Hz, the lightest for a 68020, or 22050 Hz for a
+	// 68030 or better (the Play icon then gets OUTPUT_RATE=22050)
+	int audioRate = 11025;
 	// ScummVM-AGA package zip, needed by the HDF and the standalone LHA
 	const uint8_t *payload = nullptr;
 	size_t payloadSize = 0;

@@ -156,6 +156,10 @@ as you bought or downloaded it. The program:
   of SCUMM games and of Flight of the Amazon Queen CD (including the free
   Italian version) that was compressed with ScummVM Tools, and extracts
   the classic games from the Remastered editions;
+- "Audio 22050 Hz" (off by default): music and speech at 22050 Hz
+  instead of 11025, clearer but heavier, for a 68030 or better. Leave
+  it off for a 68020. The game's "Play" icon gets the tool type
+  OUTPUT_RATE=22050 and ScummVM uses that rate for that game only;
 - refuses the games that cannot run, and says why.
 For Drascula with music: put the game's files and the audio/ folder from
 drascula-audio-2.0.zip in the same folder.
@@ -190,6 +194,14 @@ rate at which Paula plays in this version (the original files are at
 22050 Hz). On a 68030 or better you can go back to the original rate in
 scummvm.ini, section [scummvm]:
   dimuse_sample_rate=22050
+
+Paula plays at 11025 Hz. For all games on a 68030 or better, in
+scummvm.ini, section [scummvm]:
+  output_rate=22050
+For one game only, add the tool type OUTPUT_RATE=22050 to its "Play"
+icon (Information... in the Workbench Icons menu); the Converter does
+it with "Audio 22050 Hz". Raising the rate gives clearer sound only if
+the game's audio files are at 22050 Hz too.
 
 
 AUDIO TRACKS .ogg/.mp3/.flac

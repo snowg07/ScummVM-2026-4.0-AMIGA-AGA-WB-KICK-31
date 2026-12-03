@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Converter: "Audio 22050 Hz" option (`--audio-22050`), off by default. Music tracks and SCUMM speech are converted at 22050 Hz instead of 11025, for a 68030 or better.
+- The "Play" icon's tool type `OUTPUT_RATE` sets the audio rate for that game; the Converter writes `OUTPUT_RATE=22050` with the option above.
+
 ## 2026.4.0-aga4 (2026-11-28)
 - SCUMM games: the game's own menu (F5) took up to a minute to appear on a 68020, long enough to look like a freeze. Two causes: the save thumbnail, scaled down with software floating point, and the ScummVM GUI theme, loaded just to read the menu texts. Now the menu opens in a couple of seconds.
 - Saved games no longer have a thumbnail picture. Older saves still load.
