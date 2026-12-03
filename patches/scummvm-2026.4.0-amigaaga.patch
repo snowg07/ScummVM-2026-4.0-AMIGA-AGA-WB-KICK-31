@@ -239,7 +239,7 @@ index bb3bccee..1c377bae 100644
  	if (!isEscaped()) {
  		// If we are escaped, we have forbidden characters which must be encoded
 diff --git a/configure b/configure
-index ff45575d..49b2cbd4 100755
+index ff45575d..aaef75a7 100755
 --- a/configure
 +++ b/configure
 @@ -941,7 +941,7 @@ Usage: $0 [OPTIONS]...
@@ -333,7 +333,7 @@ index ff45575d..49b2cbd4 100755
  		m68k-atari-mint*)
  			# auto -> yes (overriden by $_release_build = yes)
  			#if test "$_debug_build" = "no"; then
-@@ -4278,6 +4339,40 @@ case $_backend in
+@@ -4278,6 +4339,42 @@ case $_backend in
  			_sdlnet=no
  		fi
  		;;
@@ -348,9 +348,11 @@ index ff45575d..49b2cbd4 100755
 +		add_line_to_config_mk 'DISABLE_SCUMM_REBEL = 1'
 +		# 68020 asm for codec37 (FT and Dig demo movies) plus the Atari port's
 +		# m68k text compositing. Its costume asm (USE_M68K_COSTUME_ASM) is no
-+		# faster than the C at -O2, so left off.
++		# faster than the C at -O2, so left off; scaled costumes have their
++		# own 68020 column loop (USE_AMIGAAGA_COSTUME_ASM).
 +		define_in_config_if_yes yes "USE_M68K_SMUSH_ASM"
 +		define_in_config_if_yes yes "USE_M68K_GFX_ASM"
++		define_in_config_if_yes yes "USE_AMIGAAGA_COSTUME_ASM"
 +		# Hunk objects: keep local asm constants (struct offsets, stack
 +		# frames) out of the global symbol table
 +		append_var ASFLAGS "-Wa,--strip-local-absolute"
@@ -374,7 +376,7 @@ index ff45575d..49b2cbd4 100755
  	atari)
  		append_var DEFINES "-DATARI"
  		define_in_config_if_yes yes "USE_M68K_COSTUME_ASM"
-@@ -7846,6 +7941,8 @@ case $_host_os in
+@@ -7846,6 +7943,8 @@ case $_host_os in
  		# Remove ctru from LDFLAGS: it was added for configure checks
  		LDFLAGS=$(echo "$LDFLAGS" | sed -e 's/ -lctru//')
  		;;
@@ -535,6 +537,77 @@ index e236be2f..ea0ef303 100644
  		_driver = _mt32Driver = new MidiDriver_MT32GM(MT_MT32);
  	} else {
  		_driver = new MidiDriver_ADLIB_Lure();
+diff --git a/engines/scumm/base-costume-optimised.cpp b/engines/scumm/base-costume-optimised.cpp
+index 4d44df51..5cc74420 100644
+--- a/engines/scumm/base-costume-optimised.cpp
++++ b/engines/scumm/base-costume-optimised.cpp
+@@ -28,6 +28,10 @@
+ #include "scumm/base-costume.h"
+ #include "scumm/util.h"
+ 
++#ifdef AMIGAAGA
++#include "scumm/amigaaga-costume-scaled.h"
++#endif
++
+ #ifdef USE_M68K_COSTUME_ASM
+ #include "bylerledecodeM68K.h"
+ #endif
+@@ -674,6 +678,13 @@ void ByleRLEDecode_Scaled_Mode0(
+ 	const byte *_shadowTable, /* unused */
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeScaled<false, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++			_srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
+@@ -756,6 +767,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
+ 	const byte *_shadowTable, /* unused */
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeScaled<false, true>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++			_srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
+@@ -838,6 +856,13 @@ void ByleRLEDecode_Scaled_Mode1(
+ 	const byte *_shadowTable,
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeScaled<true, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++			_srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
+@@ -934,6 +959,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
+ 	const byte *_shadowTable,
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeScaled<true, true>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++			_srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
 diff --git a/engines/scumm/dialogs.cpp b/engines/scumm/dialogs.cpp
 index 7fb9ea52..67162997 100644
 --- a/engines/scumm/dialogs.cpp
@@ -1015,7 +1088,7 @@ index b78115c7..ea9dd1b9 100644
  			srcBuf_ptr = srcBuf;
  			if (inFrameCount) {
 diff --git a/engines/scumm/module.mk b/engines/scumm/module.mk
-index b0f7e3eb..779821df 100644
+index b0f7e3eb..6ff2eb63 100644
 --- a/engines/scumm/module.mk
 +++ b/engines/scumm/module.mk
 @@ -147,6 +147,16 @@ MODULE_OBJS += \
@@ -1067,6 +1140,18 @@ index b0f7e3eb..779821df 100644
  endif
  
  ifdef USE_ARM_GFX_ASM
+@@ -206,6 +216,11 @@ MODULE_OBJS += \
+ 	gfxARM.o
+ endif
+ 
++ifdef USE_AMIGAAGA_COSTUME_ASM
++MODULE_OBJS += \
++	amigaaga-costume.o
++endif
++
+ ifdef USE_M68K_GFX_ASM
+ MODULE_OBJS += \
+ 	gfxM68K.o
 diff --git a/engines/scumm/saveload.cpp b/engines/scumm/saveload.cpp
 index d1d7a764..9be27458 100644
 --- a/engines/scumm/saveload.cpp

@@ -43,6 +43,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `engines/dgds/decompress.h`
   - `engines/lure/sound.cpp`
 - SCUMM engine:
+  - `engines/scumm/base-costume-optimised.cpp`
   - `engines/scumm/dialogs.cpp`
   - `engines/scumm/dialogs.h`
   - `engines/scumm/gfx_gui.cpp`
@@ -73,7 +74,8 @@ New files, added to the ScummVM tree (in `src/`):
   - `backends/mixer/amigaaga/`
   - `backends/events/amigaaga/`
   - `backends/fs/amigaos3/`
-- `engines/scumm/smush/codec37m68k.S`.
+- `engines/scumm/smush/codec37m68k.S`, `engines/scumm/amigaaga-costume.S`,
+  `engines/scumm/amigaaga-costume-scaled.h`.
 
 Programs written for this project:
 - the installer `installer/install.c`;
