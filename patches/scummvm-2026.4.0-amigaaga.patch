@@ -112,10 +112,10 @@ index 581c2d95..70cdab19 100644
  			if (volL != Audio::Mixer::kMaxMixerVolume)
  				outL = (inL * (int)volL_val) / Audio::Mixer::kMaxMixerVolume;
 diff --git a/backends/module.mk b/backends/module.mk
-index 02a21d2f..bd457965 100644
+index 02a21d2f..d40d6e76 100644
 --- a/backends/module.mk
 +++ b/backends/module.mk
-@@ -428,6 +428,17 @@ MODULE_OBJS += \
+@@ -428,6 +428,18 @@ MODULE_OBJS += \
  	plugins/3ds/3ds-provider.o
  endif
  
@@ -127,6 +127,7 @@ index 02a21d2f..bd457965 100644
 +	graphics/amigaaga/amigaaga-graphics.o \
 +	graphics/amigaaga/amigaaga-c2p.o \
 +	graphics/amigaaga/amigaaga-c2p-020.o \
++	graphics/amigaaga/amigaaga-copy-020.o \
 +	mixer/amigaaga/amigaaga-mixer.o
 +endif
 +

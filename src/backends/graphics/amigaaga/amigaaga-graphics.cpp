@@ -24,6 +24,7 @@
 
 #include "backends/graphics/amigaaga/amigaaga-graphics.h"
 #include "backends/graphics/amigaaga/amigaaga-c2p.h"
+#include "backends/graphics/amigaaga/amigaaga-copy.h"
 #include "backends/platform/amigaaga/osystem_amigaaga.h"
 #include "common/debug.h"
 #include "common/textconsole.h"
@@ -263,29 +264,6 @@ void AmigaAGAGraphicsManager::grabPalette(byte *colors, uint start, uint num) co
 	memcpy(colors, _gamePalette + start * 3, num * 3);
 }
 
-// copy, true if anything differed. Comparing in fast RAM is cheap next to a
-// c2p of a tile that didn't change (big win for SMUSH and engines redrawing
-// the same strips). Misaligned longs are fine on 020+.
-static bool copyIfChanged(byte *dst, const byte *src, int len) {
-	const int longs = len >> 2;
-	const uint32 *s = (const uint32 *)src;
-	const uint32 *d = (const uint32 *)dst;
-	int i = 0;
-	while (i < longs && s[i] == d[i])
-		++i;
-	if (i == longs) {
-		int b = longs << 2;
-		while (b < len && src[b] == dst[b])
-			++b;
-		if (b == len)
-			return false;
-		memcpy(dst + b, src + b, len - b);
-		return true;
-	}
-	memcpy(dst + (i << 2), src + (i << 2), len - (i << 2));
-	return true;
-}
-
 void AmigaAGAGraphicsManager::copyRectToScreen(const void *buf, int pitch, int x, int y, int w, int h) {
 	const byte *src = (const byte *)buf;
 
@@ -315,38 +293,47 @@ void AmigaAGAGraphicsManager::copyRectToScreen(const void *buf, int pitch, int x
 		return;
 	}
 
-	// per tile column, only mark tiles that really changed
+	// per tile column, only mark tiles that really changed: comparing in fast
+	// RAM is cheap next to a c2p of a tile that didn't change (big win for
+	// SMUSH and engines redrawing the same strips). The chunks (one per tile
+	// column, or off screen) are the same for every row.
 	const int offX = _gameOffsetX + _shakeX;
 	const int offY = _gameOffsetY + _shakeY;
-	for (int row = 0; row < h; ++row, dst += _gameScreen.pitch, src += pitch) {
-		const int sy = y + row + offY;
-		if (sy < 0 || sy >= _screenHeight) {
-			memcpy(dst, src, w);	// shaken off screen
+	AmigaAGACopyChunk chunks[kMaxTileCols + 2];
+	int numChunks = 0;
+	for (int gx = x; gx < x + w;) {
+		const int sx = gx + offX;
+		int chunkEnd;
+		int col = -1;
+		if (sx < 0) {
+			chunkEnd = MIN(x + w, -offX);
+		} else if (sx >= _screenWidth) {
+			chunkEnd = x + w;
+		} else {
+			col = sx / kTileW;
+			chunkEnd = MIN(x + w, (col + 1) * kTileW - offX);
+		}
+		chunks[numChunks].off = gx - x;
+		chunks[numChunks].len = chunkEnd - gx;
+		chunks[numChunks].col = col;
+		numChunks++;
+		gx = chunkEnd;
+	}
+
+	// rows shaken off the screen are just copied
+	const int first = MAX(0, -(y + offY));
+	const int end = MIN(h, _screenHeight - (y + offY));
+	for (int row = 0; row < h; ++row) {
+		if (row == first && end > first) {
+			const int sy = y + row + offY;
+			if (amigaCopyRectTiles_020(dst + row * _gameScreen.pitch, src + row * pitch, _gameScreen.pitch, pitch,
+									   end - first, chunks, numChunks, _dirtyTiles[sy / kTileH], sy % kTileH, kTileH,
+									   kMaxTileCols))
+				_anyDirty = true;
+			row = end - 1;
 			continue;
 		}
-		byte *dirtyRow = _dirtyTiles[sy / kTileH];
-
-		int gx = x;
-		while (gx < x + w) {
-			const int sx = gx + offX;
-			int chunkEnd;
-			int col = -1;
-			if (sx < 0) {
-				chunkEnd = MIN(x + w, -offX);
-			} else if (sx >= _screenWidth) {
-				chunkEnd = x + w;
-			} else {
-				col = sx / kTileW;
-				chunkEnd = MIN(x + w, (col + 1) * kTileW - offX);
-			}
-
-			const int len = chunkEnd - gx;
-			if (copyIfChanged(dst + (gx - x), src + (gx - x), len) && col >= 0) {
-				dirtyRow[col] = 1;
-				_anyDirty = true;
-			}
-			gx = chunkEnd;
-		}
+		memcpy(dst + row * _gameScreen.pitch, src + row * pitch, w);
 	}
 }
 

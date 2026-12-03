@@ -76,9 +76,11 @@ static void makeCase(bool indexMask, int variantSeed) {
 
 	BaseCostumeRenderer::ByleRLEData &d = c.data;
 	memset(&d, 0, sizeof(d));
-	const bool sixteen = variantSeed & 1;
-	d.shr = sixteen ? 4 : 3;
-	d.mask = sixteen ? 0x0F : 0x07;
+	// the three run byte layouts: 32, 16 and 64 colors
+	d.shr = 3 + variantSeed % 3;
+	if (d.shr == 5)
+		d.shr = 2;
+	d.mask = (1 << d.shr) - 1;
 	c.height = rndRange(1, 200);
 	if (rndRange(0, 9) == 0)
 		c.height = rndRange(1, 3);
@@ -108,7 +110,7 @@ static void makeCase(bool indexMask, int variantSeed) {
 	d.destPtr = c.dest + d.y * kPitch + d.x;
 	d.maskPtr = c.maskBuf + d.y * kStrips;
 	d.repLen = rndRange(0, 3) == 0 ? (byte)rndRange(1, 40) : 0;
-	d.repColor = (byte)rndRange(0, d.mask == 0x0F ? 15 : 31);
+	d.repColor = (byte)rndRange(0, 255 >> d.shr);
 
 	// run stream long enough for skipWidth columns, no zero run lengths
 	int need = d.skipWidth * c.height + 64, pos = 0;

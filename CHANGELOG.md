@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- SCUMM games: the loop that draws characters at a reduced scale was rewritten: one copy per run byte layout, with pointers and sizes kept in registers. The Black Hole on a 68020 at 14 MHz: frames about 12% shorter than in aga5 (330 ms instead of 377).
+- All games: copying the game screen into the backend's buffer, where it is compared tile by tile to skip the c2p of unchanged parts, is now 68020 assembly, one call per rect. Full Throttle demo intro video on a 68020: 102 s instead of 112.
+
 ## 2026.4.0-aga5 (2026-12-03)
 - Converter: "Audio 22050 Hz" option (`--audio-22050`), off by default. Music tracks and SCUMM speech are converted at 22050 Hz instead of 11025, for a 68030 or better.
 - SCUMM games: characters drawn at a reduced scale (v5 and later, AKOS too) are decoded by a 68020 assembly loop that works out the vertical scaling once per limb instead of once per pixel. The Black Hole on a 68020 at 14 MHz: about 20% shorter frames.

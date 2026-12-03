@@ -44,27 +44,29 @@ namespace AmigaAGACostume {
 // costume limbs are much smaller, taller ones use the original code
 enum { kMaxRows = 512 };
 
-// one column: shared with amigaaga-costume.S, keep the offsets in step
+// one column: shared with amigaaga-costume.S, keep the offsets in step.
+// The tables point at their entry for the last row (row - height counts up
+// to 0, so the assembly needs no separate end test).
 struct Column {
 	const byte *src;		// 0   run stream, in/out
 	byte *colDst;			// 4   destination of row 0
 	const byte *colMask;	// 8   z-buffer byte of row 0
-	const int32 *offDst;	// 12  visible[r] * pitch
-	const int32 *offMask;	// 16  visible[r] * numStrips
-	const uint16 *visible;	// 20
+	const int32 *offDst;	// 12  &(visible[r] * pitch)[height]
+	const int32 *offMask;	// 16  &(visible[r] * numStrips)[height]
+	const uint16 *visible;	// 20  &visible[height]
 	const uint16 *palette;	// 24
 	const byte *shadowTable; // 28
 	int32 height;			// 32
 	int32 len;				// 36  rows left in the current run, in/out
 	int32 color;			// 40  color of the current run, in/out
-	int32 maskBitNum;		// 44  bit of the column in the z-buffer bytes
+	uint32 flags;			// 44  bits 0-2 z-buffer bit of the column, kShadowMode, kFilterShadow
 	int32 pitch;			// 48
 	int32 numStrips;		// 52
-	byte shr;				// 56
-	byte rleMask;			// 57
-	byte mode1;				// 58  palette entry 13 = shadow
-	byte filterShadow;		// 59  mode1 and the column repeats the previous one
+	byte shr;				// 56  2, 3 or 4, the run length mask is (1 << shr) - 1
 };
+
+static const uint32 kShadowMode = 0x40000000;	// palette entry 13 = shadow (Mode1)
+static const uint32 kFilterShadow = 0x80000000;	// shadow mode and the column repeats the previous one
 
 #if defined(USE_AMIGAAGA_COSTUME_ASM) && !defined(AMIGAAGA_COSTUME_C_ONLY)
 extern "C" void amigaCostumeColumn_020(Column *c);
@@ -74,17 +76,22 @@ static void decodeColumn(Column *c) {
 	const byte *src = c->src;
 	int len = c->len;
 	uint color = c->color;
+	const uint16 *visible = c->visible - c->height;
+	const int32 *offDst = c->offDst - c->height;
+	const int32 *offMask = c->offMask - c->height;
+	const byte rleMask = (1 << c->shr) - 1;
+	const byte maskbit = 1 << (c->flags & 7);
 	int row = 0;
 	for (;;) {
 		if (len == 0) {
 			len = *src++;
 			color = len >> c->shr;
-			len &= c->rleMask;
+			len &= rleMask;
 			if (!len)
 				len = *src++;
 			if (!len)
 				continue;	// malformed data (the original would run 256 rows)
-			if (color && c->filterShadow && c->palette[color] == 13)
+			if (color && (c->flags & kFilterShadow) && c->palette[color] == 13)
 				color = 0;
 		}
 		int batch = c->height - row;
@@ -94,13 +101,12 @@ static void decodeColumn(Column *c) {
 		const int start = row;
 		row += batch;
 		if (color) {
-			int n = c->visible[row] - c->visible[start];
+			int n = visible[row] - visible[start];
 			if (n) {
-				byte *dst = c->colDst + c->offDst[start];
-				const byte *mask = c->colMask + c->offMask[start];
-				const byte maskbit = 1 << c->maskBitNum;
+				byte *dst = c->colDst + offDst[start];
+				const byte *mask = c->colMask + offMask[start];
 				const uint16 pcolor = c->palette[color];
-				if (c->mode1 && pcolor == 13) {
+				if ((c->flags & kShadowMode) && pcolor == 13) {
 					do {
 						if (!(*mask & maskbit))
 							*dst = c->shadowTable[*dst];
@@ -128,7 +134,8 @@ static void decodeColumn(Column *c) {
 
 // kMode1: palette entry 13 draws the shadow table (ShadowMode::Mode1),
 // kIndexMask: scale indexes wrap with compData.scaleIndexMask (the _SMask
-// variants). Returns false, having done nothing, if the limb is too tall.
+// variants). Returns false, having done nothing, if the limb is too tall or
+// the run byte layout is not one of the known ones.
 template<bool kMode1, bool kIndexMask>
 static bool decodeScaled(
 	BaseCostumeRenderer::ByleRLEData &compData,
@@ -142,6 +149,8 @@ static bool decodeScaled(
 	const uint16 *_palette) {
 
 	if (_height <= 0 || _height > kMaxRows)
+		return false;
+	if (compData.shr < 2 || compData.shr > 4 || compData.mask != (1 << compData.shr) - 1)
 		return false;
 
 	// rendering is single threaded, keep the tables off the stack
@@ -163,9 +172,9 @@ static bool decodeScaled(
 
 	Column c;
 	c.src = _srcPtr;
-	c.offDst = offDst;
-	c.offMask = offMask;
-	c.visible = visible;
+	c.offDst = offDst + _height;
+	c.offMask = offMask + _height;
+	c.visible = visible + _height;
 	c.palette = _palette;
 	c.shadowTable = _shadowTable;
 	c.height = _height;
@@ -175,15 +184,12 @@ static bool decodeScaled(
 	c.pitch = pitch;
 	c.numStrips = _numStrips;
 	c.shr = compData.shr;
-	c.rleMask = compData.mask;
-	c.mode1 = kMode1;
 
 	bool isNewColumn = true;
 	for (;;) {
 		c.colDst = compData.destPtr;
 		c.colMask = compData.maskPtr + compData.x / 8;
-		c.maskBitNum = 7 - (compData.x & 7);
-		c.filterShadow = kMode1 && !isNewColumn;
+		c.flags = (7 - (compData.x & 7)) | (kMode1 ? kShadowMode : 0) | (kMode1 && !isNewColumn ? kFilterShadow : 0);
 		decodeColumn(&c);
 
 		if (--compData.skipWidth == 0)
