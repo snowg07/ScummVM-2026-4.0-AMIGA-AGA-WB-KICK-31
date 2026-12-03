@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.4.0-aga6 (2026-12-03)
 - SCUMM games: the loop that draws characters at a reduced scale was rewritten: one copy per run byte layout, with pointers and sizes kept in registers. The Black Hole on a 68020 at 14 MHz: frames about 12% shorter than in aga5 (330 ms instead of 377).
 - All games: copying the game screen into the backend's buffer, where it is compared tile by tile to skip the c2p of unchanged parts, is now 68020 assembly, one call per rect. Full Throttle demo intro video on a 68020: 102 s instead of 112.
 
