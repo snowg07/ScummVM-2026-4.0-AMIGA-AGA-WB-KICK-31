@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.4.0-aga5 (2026-12-03)
 - Converter: "Audio 22050 Hz" option (`--audio-22050`), off by default. Music tracks and SCUMM speech are converted at 22050 Hz instead of 11025, for a 68030 or better.
 - SCUMM games: characters drawn at a reduced scale (v5 and later, AKOS too) are decoded by a 68020 assembly loop that works out the vertical scaling once per limb instead of once per pixel. The Black Hole on a 68020 at 14 MHz: about 20% shorter frames.
 - The "Play" icon's tool type `OUTPUT_RATE` sets the audio rate for that game; the Converter writes `OUTPUT_RATE=22050` with the option above.
