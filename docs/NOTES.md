@@ -28,7 +28,7 @@ Things found along the way that are not obvious from the code.
 - Shadow pixels (palette entry 13) are drawn as `shadowTable[pixel under it]`, and colour cycling changes the table in about a third of the frames. Each actor keeps the set of colours found under its shadow limbs; a table change counts only if it touches that set.
 - Text and boxes are written over actors with no usage bit: the dirty rows of the virtual screen tell where.
 - Two unchanged actors that swap places in the draw order make the frame a stock one.
-`amiga_actor_redraw=2` redraws the stock way on top of every frame and compares; it was run over the intro and over random walks in The Black Hole (about 50,000 frames, no difference).
+`amiga_actor_redraw=2` redraws the stock way on top of every frame and compares; it was run over the intro and over random walks in The Black Hole (about 100,000 frames, 45,000 of them on the final code, no difference).
 
 ## Resource cache (SCUMM up to v6)
 The 550000 byte limit is a problem only for a game that needs more than that at once. The Black Hole does: `expireResources()` ran at every `createResource()`, freed one or two small resources (scripts, sounds) and the game loaded them again a moment later, with a scan of the whole resource table each time. A PC never notices. The profile showed it as `ObtainSemaphore`/`ReleaseSemaphore` (40% of the time, from `increaseResourceCounters()` locking per entry) and `ScummFile::read`.
