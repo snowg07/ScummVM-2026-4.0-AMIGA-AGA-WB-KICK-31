@@ -175,9 +175,11 @@ Do not use audio files compressed with the ScummVM tools (.SOG, .SO3,
 The .BUN files are large and are read continuously: keep them on a fast
 disk (preferably with PFS3).
 
-Memory: for Full Throttle and The Dig, ScummVM-v7 uses a quarter of the
-memory free at startup as a resource cache (from 600 KB to 6 MB).
-You can change it in scummvm.ini, section [scummvm]:
+Memory: the SCUMM games keep the rooms, costumes, scripts and sounds they
+have loaded in a resource cache. Its size is a quarter of the memory free
+at startup, from 600 KB to 6 MB (the games up to Sam & Max never get less
+than their usual 550 KB). You can change it in scummvm.ini, section
+[scummvm]:
   amiga_resource_cache=1024      (value in KB)
 A larger cache avoids reloading from disk; a smaller one leaves more
 memory for everything else.
@@ -260,6 +262,12 @@ with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
 - Scenes that redraw the whole screen on every frame: 3-4 frames per
   second (the chunky-to-planar conversion of 320x200 pixels takes about
   100 ms on a 68020 at 14 MHz).
+- Day of the Tentacle, Sam & Max and the fan games made with the same
+  engine (The Black Hole): when several characters stand close together
+  only the columns of the screen where something changed are drawn
+  again, not every character in full. The picture is the same. If you
+  ever see a difference, in scummvm.ini, section [scummvm]:
+    amiga_actor_redraw=0         (the original way, slower)
 - Starting a game: about 8 seconds.
 - Full Throttle and The Dig videos (official demos): the 68020 at 14 MHz
   decodes about 5 frames per second out of the 10-15 intended and shows

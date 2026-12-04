@@ -538,8 +538,140 @@ index e236be2f..ea0ef303 100644
  		_driver = _mt32Driver = new MidiDriver_MT32GM(MT_MT32);
  	} else {
  		_driver = new MidiDriver_ADLIB_Lure();
+diff --git a/engines/scumm/actor.cpp b/engines/scumm/actor.cpp
+index 7c48e492..e85e2ab1 100644
+--- a/engines/scumm/actor.cpp
++++ b/engines/scumm/actor.cpp
+@@ -2401,6 +2401,10 @@ void ScummEngine::processActors() {
+ 		}
+ 	}
+ 
++#ifdef AMIGAAGA
++	amigaCheckActorOrder(numactors);
++#endif
++
+ 	// Finally draw the now sorted actors
+ 	Actor **end = _sortedActors + numactors;
+ 	for (Actor **ac = _sortedActors; ac != end; ++ac) {
+@@ -2443,8 +2447,16 @@ void ScummEngine::processActors() {
+ 				a->animateCostume();
+ 				a->drawActorCostume();
+ 			} else {
++#ifdef AMIGAAGA
++				if (_amigaRedrawPlan && (a->_amigaPartStrips[0] | a->_amigaPartStrips[1]))
++					a->amigaDrawPartial();
++				a->drawActorCostume();
++				if (!amigaDeferAnimation())
++					a->animateCostume();
++#else
+ 				a->drawActorCostume();
+ 				a->animateCostume();
++#endif
+ 
+ 				if (_game.heversion >= 80) {
+ 					if (VAR_ALWAYS_REDRAW_ACTORS != 0xFF && VAR(VAR_ALWAYS_REDRAW_ACTORS) != 0)
+@@ -2467,6 +2479,10 @@ void ScummEngine::processActors() {
+ 			}
+ 		}
+ 	}
++
++#ifdef AMIGAAGA
++	amigaFinishActorRedraw();
++#endif
+ }
+ 
+ void ScummEngine_v6::processActors() {
+@@ -2547,6 +2563,9 @@ void Actor::drawActorCostume(bool hitTestMode) {
+ 		// Record the vertical extent of the drawn actor
+ 		_top = bcr->_drawTop;
+ 		_bottom = bcr->_drawBottom;
++#ifdef AMIGAAGA
++		amigaNoteFullDraw(bcr);
++#endif
+ 	}
+ }
+ 
+@@ -2986,10 +3005,18 @@ void ScummEngine::setActorRedrawFlags() {
+ 	// Redraw all actors if a full redraw was requested.
+ 	// Also redraw all actors in COMI (see bug #1825 for details).
+ 	if (_fullRedraw || _game.version == 8 || (VAR_ALWAYS_REDRAW_ACTORS != 0xFF && VAR(VAR_ALWAYS_REDRAW_ACTORS) != 0)) {
++#ifdef AMIGAAGA
++		_amigaRedrawPlan = false;
++#endif
+ 		for (int j = 1; j < _numActors; j++) {
+ 			_actors[j]->_needRedraw = true;
+ 		}
+ 	} else {
++#ifdef AMIGAAGA
++		// only the strips where something changed, instead of every actor that shares a strip
++		if (amigaPlanActorRedraw())
++			return;
++#endif
+ 		for (int i = 0; i < _gdi->_numStrips; i++) {
+ 			int strip = _screenStartStrip + i;
+ 			if (testGfxAnyUsageBits(strip)) {
+@@ -3086,6 +3113,14 @@ void ScummEngine::resetActorBgs() {
+ 		clearGfxUsageBit(strip, USAGE_BIT_RESTORED);
+ 
+ 		for (int j = 1; j < _numActors; j++) {
++#ifdef AMIGAAGA
++			if (_amigaRedrawPlan && ((_actors[j]->_amigaPartStrips[i >> 5] >> (i & 31)) & 1)) {
++				clearGfxUsageBit(strip, j);
++				if ((_actors[j]->_bottom - _actors[j]->_top) >= 0)
++					_gdi->resetBackground(_actors[j]->_top, _actors[j]->_bottom, i);
++				continue;
++			}
++#endif
+ 			if (testGfxUsageBit(strip, j) &&
+ 				((_actors[j]->_top != 0x7fffffff && _actors[j]->_needRedraw) || _actors[j]->_needBgReset)) {
+ 				clearGfxUsageBit(strip, j);
+diff --git a/engines/scumm/actor.h b/engines/scumm/actor.h
+index bf53cc0c..8b5225df 100644
+--- a/engines/scumm/actor.h
++++ b/engines/scumm/actor.h
+@@ -143,6 +143,40 @@ public:
+ 	bool _ignoreTurns = false;
+ 	bool _drawToBackBuf = false;
+ 	int32 _layer = 0;
++
++#ifdef AMIGAAGA
++	// Partial actor redraw, see amigaaga-actor-redraw.cpp.
++	struct AmigaDrawState {
++		int16 x = 0, y = 0, elevation = 0;
++		uint16 costume = 0, facing = 0, stopped = 0;
++		byte shadowMode = 0, zbuf = 0, scaleX = 0, scaleY = 0;
++		uint32 palette = 0;
++
++		bool operator==(const AmigaDrawState &s) const {
++			return x == s.x && y == s.y && elevation == s.elevation && costume == s.costume && facing == s.facing &&
++				stopped == s.stopped && shadowMode == s.shadowMode && zbuf == s.zbuf && scaleX == s.scaleX &&
++				scaleY == s.scaleY && palette == s.palette;
++		}
++	};
++	AmigaDrawState _amigaDrawn;			// what the last full draw used
++	uint32 _amigaPartStrips[2] = {};	// screen strips to redraw in this frame, one bit each
++	bool _amigaStockRedraw = false;		// the stock code would redraw the actor in this frame
++	byte _amigaRank = 0xff;				// place in the draw order of the last frame
++	uint32 _amigaSeenFrame = 0;			// ScummEngine::_amigaFrame of the last full draw or check
++	int16 _amigaHullLeft = 0, _amigaHullRight = -1;	// room columns of the last full draw
++	int16 _amigaDrawnXstart = 0;		// and where the screen started
++	bool _amigaShadow = false;			// some pixels went through the shadow table
++	uint32 _amigaShadowSet[8] = {};		// the colours they can have been drawn over, one bit each
++	uint32 _amigaShadowGen = 0;			// ScummEngine::_amigaShadowGen when they were last looked at
++
++	void amigaGetDrawState(AmigaDrawState &s);
++	void amigaNoteFullDraw(BaseCostumeRenderer *bcr);
++	void amigaNoteShadow(BaseCostumeRenderer *bcr, bool add);
++	bool amigaShadowChanged();
++	void amigaSetupScale() { setupActorScale(); }
++	bool amigaDryRun(int &left, int &right);
++	void amigaDrawPartial();
++#endif
+ 	uint16 _sound[32] = {};
+ 	CostumeData _cost;
+ 
 diff --git a/engines/scumm/base-costume-optimised.cpp b/engines/scumm/base-costume-optimised.cpp
-index 4d44df51..5cc74420 100644
+index 4d44df51..c55ac61f 100644
 --- a/engines/scumm/base-costume-optimised.cpp
 +++ b/engines/scumm/base-costume-optimised.cpp
 @@ -28,6 +28,10 @@
@@ -553,7 +685,64 @@ index 4d44df51..5cc74420 100644
  #ifdef USE_M68K_COSTUME_ASM
  #include "bylerledecodeM68K.h"
  #endif
-@@ -674,6 +678,13 @@ void ByleRLEDecode_Scaled_Mode0(
+@@ -70,6 +74,12 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+ 	compData.boundsRect.right = _out.w;
+ 	compData.boundsRect.bottom = _out.h;
+ 	clipBoundsRect(compData.boundsRect);
++#ifdef AMIGAAGA
++	if (_amigaClipRight) {
++		compData.boundsRect.left = MAX<int>(compData.boundsRect.left, _amigaClipLeft);
++		compData.boundsRect.right = MIN<int>(compData.boundsRect.right, _amigaClipRight);
++	}
++#endif
+ 
+ 	if (actorIsScaled) {
+ 		/* Scale direction */
+@@ -175,6 +185,12 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+ 	}
+ 
+ 	compData.scaleXIndex = startScaleIndexX;
++#ifdef AMIGAAGA
++	// a clip can skip many columns: keep the index in the table, where the
++	// draw of the whole limb has it at that column
++	if (_amigaClipRight && actorIsScaled)
++		compData.scaleXIndex &= compData.scaleIndexMask;
++#endif
+ 	compData.scaleYIndex = startScaleIndexY;
+ 	compData.skipWidth = _width;
+ 	compData.scaleXStep = _drawActorToRight ? 1 : -1;
+@@ -211,6 +227,18 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+ 		return 0;
+ 	}
+ 
++#ifdef AMIGAAGA
++	// The column at rect.right can be a drawn one (limbs drawn right to left,
++	// scaled ones that end on a skipped step). The stock test loses it at the
++	// left side of the screen; a strip clip has to be exact, and the skip
++	// counts above are.
++	if (rect.right == compData.boundsRect.left && _amigaClipRight && _amigaClipLeft > 0) {
++		if (MAX(linesToSkip, 0) + MAX(trailingLinesToSkip, 0) >= _width) {
++			decode = false;
++			return 0;
++		}
++	} else
++#endif
+ 	if (rect.left >= compData.boundsRect.right || rect.right <= compData.boundsRect.left) {
+ 		decode = false;
+ 		return 0;
+@@ -221,6 +249,11 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+ 	if (linesToSkip > 0) {
+ 		if (!amiOrPcEngCost && !c64Cost) {
+ 			compData.skipWidth -= linesToSkip;
++#ifdef AMIGAAGA
++			if (_amigaClipRight && actorIsScaled && !_akosRendering)
++				amigaSkipCelLines(compData, linesToSkip, _drawActorToRight ? startScaleIndexX - linesToSkip : startScaleIndexX + linesToSkip);
++			else
++#endif
+ 			skipCelLines(compData, linesToSkip);
+ 			compData.x = _drawActorToRight ? compData.boundsRect.left : (compData.boundsRect.right - 1);
+ 		}
+@@ -674,6 +707,13 @@ void ByleRLEDecode_Scaled_Mode0(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
@@ -567,7 +756,7 @@ index 4d44df51..5cc74420 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -756,6 +767,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
+@@ -756,6 +796,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
@@ -581,7 +770,7 @@ index 4d44df51..5cc74420 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -838,6 +856,13 @@ void ByleRLEDecode_Scaled_Mode1(
+@@ -838,6 +885,13 @@ void ByleRLEDecode_Scaled_Mode1(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
@@ -595,7 +784,7 @@ index 4d44df51..5cc74420 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -934,6 +959,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
+@@ -934,6 +988,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
@@ -609,6 +798,139 @@ index 4d44df51..5cc74420 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
+@@ -1575,6 +1636,59 @@ static const ByleRLEDecodeFunc byleRLEDecodeScaledTable[10] = {
+ 	ByleRLEDecode_Scaled_Classic_SMask,    // 9: Classic, scaleIndexMask (unconfirmed)
+ };
+ 
++#ifdef AMIGAAGA
++// skipCelLines() for a scaled draw clipped to strips: skips num columns of
++// the cel. The run that goes on into the first column drawn has to be what a
++// draw of the whole limb has there, and that one blanks the shadow runs it
++// reads in a column drawn over the previous one (see the decoders below).
++// compData.x and scaleIndex are those of the first column of the cel.
++void BaseCostumeRenderer::amigaSkipCelLines(ByleRLEData &compData, int num, int scaleIndex) {
++	const int total = num * _height;
++	int done = 0, start;
++
++	do {
++		start = done;
++		compData.repLen = *_srcPtr++;
++		compData.repColor = compData.repLen >> compData.shr;
++		compData.repLen &= compData.mask;
++		if (!compData.repLen)
++			compData.repLen = *_srcPtr++;
++		done += compData.repLen;
++	} while (done < total);
++	compData.repLen = 1 + done - total;
++
++	if (compData.repLen <= 1 || !compData.repColor)
++		return;
++	if (_shadowMode & 0x20) {
++		// ShadowMode::Classic, any colour
++	} else if (_shadowTable) {
++		if (_palette[compData.repColor] != 13)
++			return;
++	} else {
++		return;
++	}
++
++	// The column the run was read in: was it drawn over the one before?
++	const int column = start / _height;
++	const int step = _drawActorToRight ? 1 : -1;
++	int x = compData.x;
++	int first = -1;			// first column on the screen, where the whole draw starts
++	bool isNewColumn = true;
++	for (int i = 0; ; i++) {
++		if (first < 0 && (_drawActorToRight ? x >= 0 : x < _out.w))
++			first = i;
++		if (i == column)
++			break;
++		isNewColumn = compData.scaleTable[scaleIndex & compData.scaleIndexMask] < _scaleX;
++		if (isNewColumn)
++			x += step;
++		scaleIndex += step;
++	}
++	if (first >= 0 && column > first && !isNewColumn)
++		compData.repColor = 0;
++}
++#endif
++
+ void BaseCostumeRenderer::byleRLEDecodeFast(ByleRLEData &compData, const byte *xmap) {
+ 	ShadowMode shadowMode = ShadowMode::Mode0;
+ 	const byte *shadowTable = _shadowTable;
+diff --git a/engines/scumm/base-costume.h b/engines/scumm/base-costume.h
+index 2ee3dcf9..e1b8b801 100644
+--- a/engines/scumm/base-costume.h
++++ b/engines/scumm/base-costume.h
+@@ -82,6 +82,29 @@ public:
+ 	bool _skipLimbs;
+ 	bool _actorDrawVirScr;
+ 
++#ifdef AMIGAAGA
++	// Partial actor redraw (amigaaga-actor-redraw.cpp). With a clip, only the
++	// columns in [_amigaClipLeft, _amigaClipRight) are drawn and marked dirty,
++	// off when _amigaClipRight is 0. A dry run draws nothing.
++	int _amigaClipLeft = 0, _amigaClipRight = 0;
++	bool _amigaDryRun = false;
++	// Notes on the limbs since amigaResetNotes(): the columns given to
++	// markAsDirty() without a clip, whether a limb had pixels that go through
++	// the shadow table, and the colours such limbs were drawn over (one bit
++	// each).
++	int _amigaHullLeft = 0x7fff, _amigaHullRight = -0x8000;
++	bool _amigaShadowLimb = false;
++	uint32 _amigaShadowUnder[8] = {};
++	void amigaResetNotes() {
++		_amigaHullLeft = 0x7fff;
++		_amigaHullRight = -0x8000;
++		_amigaShadowLimb = false;
++		for (int i = 0; i < 8; i++)
++			_amigaShadowUnder[i] = 0;
++	}
++	void amigaNoteLimb(const Common::Rect &rect, int costume, uint32 offset, int numColors, int shr, int mask);
++#endif
++
+ 
+ protected:
+ 	ScummEngine *_vm;
+@@ -180,6 +203,9 @@ protected:
+ 	void byleRLEDecodeFast(ByleRLEData &compData, const byte *xmap);
+ #endif
+ 	void skipCelLines(ByleRLEData &compData, int num);
++#ifdef AMIGAAGA
++	void amigaSkipCelLines(ByleRLEData &compData, int num, int scaleIndex);
++#endif
+ 
+ private:
+ 	// helper functions to be called from paintCelByleRLECommon
+diff --git a/engines/scumm/costume.cpp b/engines/scumm/costume.cpp
+index aab00a03..8675955d 100644
+--- a/engines/scumm/costume.cpp
++++ b/engines/scumm/costume.cpp
+@@ -146,6 +146,24 @@ void ClassicCostumeRenderer::markAsDirty(const Common::Rect &rect, ByleRLEData &
+ 		// V1 games uses 8 x 8 pixels for actors
+ 		_vm->markRectAsDirty(kMainVirtScreen, rect.left, rect.right + 8, rect.top, rect.bottom, _actorID);
+ 	} else {
++#ifdef AMIGAAGA
++		if (!_amigaDryRun && _shadowTable)
++			amigaNoteLimb(rect, _loaded._id, (uint32)(_srcPtr - _loaded._baseptr), _loaded._numColors, compData.shr, compData.mask);
++		if (_amigaClipRight) {
++			_vm->amigaMarkRectAsDirty(rect.left, rect.right + 1, rect.top, rect.bottom, _actorID,
++									  _amigaClipLeft / 8, _amigaClipRight / 8 - 1);
++			return;
++		}
++		// same tests as markRectAsDirty()
++		if (rect.top <= rect.bottom && rect.top <= _vm->_virtscr[kMainVirtScreen].h && rect.bottom >= 0) {
++			_amigaHullLeft = MIN<int>(_amigaHullLeft, rect.left);
++			_amigaHullRight = MAX<int>(_amigaHullRight, rect.right + 1);
++		}
++		if (_amigaDryRun) {
++			decode = false;
++			return;
++		}
++#endif
+ 		_vm->markRectAsDirty(kMainVirtScreen, rect.left, rect.right + 1, rect.top, rect.bottom, _actorID);
+ 	}
+ }
 diff --git a/engines/scumm/dialogs.cpp b/engines/scumm/dialogs.cpp
 index 7fb9ea52..67162997 100644
 --- a/engines/scumm/dialogs.cpp
@@ -730,6 +1052,57 @@ index 6865310d..f8bae181 100644
  };
  
  /**
+diff --git a/engines/scumm/gfx.cpp b/engines/scumm/gfx.cpp
+index bf85f13c..77f87947 100644
+--- a/engines/scumm/gfx.cpp
++++ b/engines/scumm/gfx.cpp
+@@ -1329,6 +1329,10 @@ void ScummEngine::restoreCharsetBg() {
+ 
+ void ScummEngine::clearCharsetMask() {
+ 	memset(getResourceAddress(rtBuffer, 9), 0, _gdi->_imgBufOffs[1]);
++#ifdef AMIGAAGA
++	// a mask plane changed under the actors, with no usage bit set
++	amigaBreakActorRedraw();
++#endif
+ }
+ 
+ void ScummEngine::clearTextSurface() {
+@@ -4381,6 +4385,10 @@ void Gdi::writeRoomColor(byte *dst, byte color) const {
+ #pragma mark -
+ 
+ void ScummEngine::fadeIn(int effect) {
++#ifdef AMIGAAGA
++	// the effects write to the screen (or blank it) with no usage bit set
++	amigaBreakActorRedraw();
++#endif
+ 	if (_disableFadeInEffect || (_game.id == GID_MANIAC && _game.platform == Common::kPlatformAmiga)) {
+ 		// fadeIn() calls can be disabled in TheDig after a SMUSH movie
+ 		// has been played. Like the original interpreter, we introduce
+@@ -4439,6 +4447,10 @@ void ScummEngine::fadeIn(int effect) {
+ }
+ 
+ void ScummEngine::fadeOut(int effect) {
++#ifdef AMIGAAGA
++	// the effects write to the screen (or blank it) with no usage bit set
++	amigaBreakActorRedraw();
++#endif
+ 	// Screen fades are disabled in the Amiga version of
+ 	// Maniac Mansion, verified on WinUAE
+ 	if (_game.id == GID_MANIAC && _game.platform == Common::kPlatformAmiga) {
+@@ -4788,7 +4800,13 @@ void ScummEngine::scrollEffect(int dir) {
+ 	VirtScreen *vs = &_virtscr[kMainVirtScreen];
+ 
+ 	int x, y;
++#ifdef AMIGAAGA
++	// Every step is a move and a c2p of the whole screen, a quarter of a
++	// second on a 68020: 8 steps across the screen, not 40.
++	const int step = 40;
++#else
+ 	const int step = 8;
++#endif
+ 
+ 	// Keep in mind: this effect is only present in v5 and v6, so VAR_FADE_DELAY is
+ 	// never uninitialized. The following check is here for good measure only.
 diff --git a/engines/scumm/gfx_gui.cpp b/engines/scumm/gfx_gui.cpp
 index 133f6ec0..bbd0a6b9 100644
 --- a/engines/scumm/gfx_gui.cpp
@@ -1089,7 +1462,7 @@ index b78115c7..ea9dd1b9 100644
  			srcBuf_ptr = srcBuf;
  			if (inFrameCount) {
 diff --git a/engines/scumm/module.mk b/engines/scumm/module.mk
-index b0f7e3eb..6ff2eb63 100644
+index b0f7e3eb..7d0e30d9 100644
 --- a/engines/scumm/module.mk
 +++ b/engines/scumm/module.mk
 @@ -147,6 +147,16 @@ MODULE_OBJS += \
@@ -1141,18 +1514,93 @@ index b0f7e3eb..6ff2eb63 100644
  endif
  
  ifdef USE_ARM_GFX_ASM
-@@ -206,6 +216,11 @@ MODULE_OBJS += \
+@@ -206,6 +216,12 @@ MODULE_OBJS += \
  	gfxARM.o
  endif
  
 +ifdef USE_AMIGAAGA_COSTUME_ASM
 +MODULE_OBJS += \
++	amigaaga-actor-redraw.o \
 +	amigaaga-costume.o
 +endif
 +
  ifdef USE_M68K_GFX_ASM
  MODULE_OBJS += \
  	gfxM68K.o
+diff --git a/engines/scumm/resource.cpp b/engines/scumm/resource.cpp
+index df195fef..22a1acdf 100644
+--- a/engines/scumm/resource.cpp
++++ b/engines/scumm/resource.cpp
+@@ -41,6 +41,10 @@
+ #include "scumm/util.h"
+ #include "scumm/verbs.h"
+ 
++#ifdef AMIGAAGA
++void amigaAGATrace(const char *format, ...);
++#endif
++
+ namespace Scumm {
+ 
+ enum {
+@@ -863,6 +867,22 @@ void ResourceManager::increaseExpireCounter() {
+ }
+ 
+ void ResourceManager::increaseResourceCounters() {
++#ifdef AMIGAAGA
++	// One lock for the whole walk. With a lock per resource, and one more in
++	// setResourceCounter(), the few thousand entries of a game take tens of
++	// ms on a 68020, and this runs at the first resource created in a frame.
++	Common::StackLock lock(*_mutex);
++	for (ResType type = rtFirst; type <= rtLast; type = ResType(type + 1)) {
++		ResId idx = _types[type].size();
++		while (idx-- > 0) {
++			Resource &res = _types[type][idx];
++			const byte counter = res.getResourceCounter();
++			if (counter && counter < RF_USAGE_MAX)
++				res.setResourceCounter(counter + 1);
++		}
++	}
++	return;
++#endif
+ 	for (ResType type = rtFirst; type <= rtLast; type = ResType(type + 1)) {
+ 		ResId idx = _types[type].size();
+ 		while (idx-- > 0) {
+@@ -1171,6 +1191,9 @@ void ResourceManager::expireResources(uint32 size) {
+ 		return;
+ 
+ 	oldAllocatedSize = _allocatedSize;
++#ifdef AMIGAAGA
++	uint32 amigaFreed = 0;
++#endif
+ 
+ 	do {
+ 		best_type = rtInvalid;
+@@ -1196,8 +1219,25 @@ void ResourceManager::expireResources(uint32 size) {
+ 		if (!best_type)
+ 			break;
+ 		nukeResource(best_type, best_res);
++#ifdef AMIGAAGA
++		amigaFreed++;
++#endif
+ 	} while (size + _allocatedSize > _minHeapThreshold);
+ 
++#ifdef AMIGAAGA
++	{
++		// what is freed here is read from disk again when it is needed
++		static uint32 s_runs = 0, s_freed = 0, s_freedBytes = 0;
++		s_freed += amigaFreed;
++		s_freedBytes += oldAllocatedSize - _allocatedSize;
++		if ((++s_runs % 100) == 1) {
++			amigaAGATrace("resources: %u times over the limit, %u freed (%u KB), now %u KB of %u (new one %u bytes)",
++						  (unsigned)s_runs, (unsigned)s_freed, (unsigned)(s_freedBytes >> 10),
++						  (unsigned)(_allocatedSize >> 10), (unsigned)(_maxHeapThreshold >> 10), (unsigned)size);
++		}
++	}
++#endif
++
+ 	increaseResourceCounters();
+ 
+ 	debugC(DEBUG_RESOURCE, "Expired resources, mem %d -> %d", oldAllocatedSize, _allocatedSize);
 diff --git a/engines/scumm/saveload.cpp b/engines/scumm/saveload.cpp
 index d1d7a764..9be27458 100644
 --- a/engines/scumm/saveload.cpp
@@ -1203,10 +1651,10 @@ index d1d7a764..9be27458 100644
  		const InsaneRebel1 *rebel = (InsaneRebel1 *)((ScummEngine_v7 *)this)->getInsane();
  		return rebel && rebel->hasPlayableLevels();
 diff --git a/engines/scumm/scumm.cpp b/engines/scumm/scumm.cpp
-index d1baa70b..96e14361 100644
+index d1baa70b..5b6cab2e 100644
 --- a/engines/scumm/scumm.cpp
 +++ b/engines/scumm/scumm.cpp
-@@ -1797,7 +1797,16 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
+@@ -1797,7 +1797,25 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
  		}
  	}
  
@@ -1214,17 +1662,26 @@ index d1baa70b..96e14361 100644
 +#if defined(AMIGAAGA)
 +	// AmigaOS 3 AGA: v7 games would cache up to 6 MB of resources. The
 +	// backend sets amiga_resource_cache (KB) from the free memory instead.
++	// The older games get it too when it is more than their 550000 bytes:
++	// a game that needs more than that in one room (The Black Hole) frees
++	// and reads back from disk a few resources in every frame.
 +	{
-+		int maxHeapThreshold = 550000;
-+		if (_game.features & GF_NEW_COSTUMES)
-+			maxHeapThreshold = MAX(ConfMan.getInt("amiga_resource_cache") * 1024, 450000);
-+		_res->setHeapThreshold(400000, maxHeapThreshold);
++		int minHeapThreshold = 400000, maxHeapThreshold = 550000;
++		const int cache = ConfMan.getInt("amiga_resource_cache") * 1024;
++		if (_game.features & GF_NEW_COSTUMES) {
++			maxHeapThreshold = MAX(cache, 450000);
++		} else if (cache > maxHeapThreshold) {
++			maxHeapThreshold = cache;
++			// and not all the way down to 400000 in one go
++			minHeapThreshold = cache / 4 * 3;
++		}
++		_res->setHeapThreshold(minHeapThreshold, maxHeapThreshold);
 +	}
 +#elif !defined(ATARI)
  	int maxHeapThreshold = -1;
  
  	if (_game.features & GF_16BIT_COLOR) {
-@@ -1827,6 +1836,10 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
+@@ -1827,6 +1845,10 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
  
  #ifdef ENABLE_SCUMM_7_8
  void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
@@ -1235,7 +1692,7 @@ index d1baa70b..96e14361 100644
  	if (_game.id == GID_REBEL1) {
  		_res->allocResTypeData(rtBuffer, 0, 10, kDynamicResTypeMode);
  		initScreens(0, 200);
-@@ -1902,6 +1915,7 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
+@@ -1902,6 +1924,7 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
  		initBanners();
  		return;
  	}
@@ -1243,7 +1700,7 @@ index d1baa70b..96e14361 100644
  
  	// The object line toggle is always synchronized from the main game to
  	// our internal Game Options; at startup we do the opposite, since an user
-@@ -1936,6 +1950,14 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
+@@ -1936,6 +1959,14 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
  
  	int sampleRate = DIMUSE_BASE_SAMPLERATE;
  
@@ -1258,7 +1715,7 @@ index d1baa70b..96e14361 100644
  	ConfMan.registerDefault("dimuse_sample_rate", DIMUSE_BASE_SAMPLERATE);
  	if (ConfMan.hasKey("dimuse_sample_rate", _targetName)) {
  		// Only accept sample rates which are a multiple or submultiple of 22050, with
-@@ -1946,6 +1968,7 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
+@@ -1946,6 +1977,7 @@ void ScummEngine_v7::setupScumm(const Common::Path &macResourceFile) {
  			sampleRate = ConfMan.getInt("dimuse_sample_rate");
  		}
  	}
@@ -1266,7 +1723,7 @@ index d1baa70b..96e14361 100644
  
  	bool lowLatencyMode = false;
  	ConfMan.registerDefault("dimuse_low_latency_mode", false);
-@@ -2764,7 +2787,7 @@ int ScummEngine::getTalkSpeed() {
+@@ -2764,7 +2796,7 @@ int ScummEngine::getTalkSpeed() {
  #pragma mark -
  
  Common::Error ScummEngine::go() {
@@ -1275,6 +1732,57 @@ index d1baa70b..96e14361 100644
  	if (_game.id == GID_REBEL1) {
  		ScummEngine_v7 *vm7 = (ScummEngine_v7 *)this;
  		InsaneRebel1 *rebel = (InsaneRebel1 *)vm7->getInsane();
+diff --git a/engines/scumm/scumm.h b/engines/scumm/scumm.h
+index 356a3602..97efdf8f 100644
+--- a/engines/scumm/scumm.h
++++ b/engines/scumm/scumm.h
+@@ -843,6 +843,46 @@ protected:
+ 	Actor **_actors = nullptr;	// Has _numActors elements
+ 	Actor **_sortedActors = nullptr;
+ 
++#ifdef AMIGAAGA
++public:
++	// Partial actor redraw, see amigaaga-actor-redraw.cpp.
++	enum { kAmigaRedrawOff = 0, kAmigaRedrawOn = 1, kAmigaRedrawVerify = 2 };
++	int _amigaRedrawMode = -1;			// amiga_actor_redraw, read at the first frame
++	bool _amigaRedrawPlan = false;		// this frame goes by _amigaRedrawStrip
++	byte _amigaRedrawStrip[64] = {};	// per screen strip: restore and redraw every actor in it
++	int _amigaNumSorted = 0;			// actors in _sortedActors
++	uint32 _amigaRedrawStats[9] = {};	// see amigaaga-actor-redraw.cpp
++	byte _amigaShadowCopy[256] = {};	// the shadow table when it was last looked at
++	uint32 _amigaShadowGen = 0;			// goes up when it has changed
++	uint32 _amigaShadowDiff[8][8] = {};	// the entries that changed, one bit each, for the last 8 numbers
++	void amigaSyncShadowTable();
++	uint32 _amigaFrame = 2;				// counts the frames with actors (2: no actor was seen in the one before)
++	struct AmigaCelColors {
++		uint16 costume;
++		uint32 offset;
++		uint32 used;
++	};
++	AmigaCelColors _amigaCelColors[256] = {};	// colours used by the cels looked at so far
++	uint32 amigaCelColors(int costume, uint32 offset, const byte *src, int pixels, int shr, int mask);
++
++	bool amigaPlanActorRedraw();
++	bool amigaDeferAnimation() const { return _amigaRedrawPlan && _amigaRedrawMode == kAmigaRedrawVerify; }
++	void amigaInitActorRedraw();
++	// no actor counts as unchanged in the next frame (see amigaPlanActorRedraw())
++	void amigaBreakActorRedraw() { _amigaFrame += 2; }
++	void amigaMarkRectAsDirty(int left, int right, int top, int bottom, int dirtybit, int firstStrip, int lastStrip);
++	int amigaActorRedrawMode() {
++		if (_amigaRedrawMode < 0)
++			amigaInitActorRedraw();
++		return _amigaRedrawMode;
++	}
++	void amigaDropActorRedrawPlan();
++	void amigaCheckActorOrder(int numActors);
++	void amigaFinishActorRedraw();
++
++protected:
++#endif
++
+ 	byte *_arraySlot = nullptr;
+ 	uint16 *_inventory = nullptr;
+ 	uint16 *_newNames = nullptr;
 diff --git a/engines/scumm/smush/codec37.cpp b/engines/scumm/smush/codec37.cpp
 index cb332679..c560bb9d 100644
 --- a/engines/scumm/smush/codec37.cpp
@@ -1978,3 +2486,34 @@ index 11f20630..6c3d983b 100644
  }
  
  bool createThumbnail(Graphics::Surface *surf, const uint8 *pixels, int w, int h, const uint8 *palette) {
+diff --git a/graphics/surface.cpp b/graphics/surface.cpp
+index e6bd8c04..3a85f965 100644
+--- a/graphics/surface.cpp
++++ b/graphics/surface.cpp
+@@ -444,6 +444,26 @@ void Surface::move(int dx, int dy, int height) {
+ 	}
+ 
+ 	// horizontal movement
++#ifdef AMIGAAGA
++	// 8 bit: whole rows at a time, not pixel by pixel (a quarter of a
++	// second for a 320x200 screen on a 68020)
++	if (dx != 0 && format.bytesPerPixel == 1) {
++		const int n = w - ABS(dx);
++		if (n > 0) {
++			// the same bytes the loops below move, counted from the end of
++			// the row to the right and from its start to the left
++			byte *row = (byte *)pixels + (dx > 0 ? pitch - w : 0);
++			for (y = 0; y < height; y++) {
++				if (dx > 0)
++					memmove(row + dx, row, n);
++				else
++					memmove(row, row - dx, n);
++				row += pitch;
++			}
++		}
++		return;
++	}
++#endif
+ 	if (dx > 0) {
+ 		// move right - copy from right to left
+ 		dst = (byte *)pixels + (pitch - format.bytesPerPixel);

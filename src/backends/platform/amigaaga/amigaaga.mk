@@ -21,6 +21,7 @@ AMIGAAGA_HOT_OBJS := \
 	common/memorypool.o \
 	engines/scumm/actor.o \
 	engines/scumm/akos.o \
+	engines/scumm/amigaaga-actor-redraw.o \
 	engines/scumm/base-costume.o \
 	engines/scumm/base-costume-optimised.o \
 	engines/scumm/boxes.o \

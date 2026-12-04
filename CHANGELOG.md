@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.4.0-aga7 (not released yet)
+- SCUMM v6 games with the classic costumes (Day of the Tentacle, Sam & Max, fan games on that engine such as The Black Hole): the engine redraws in full, in every frame, each character that shares an 8 pixel column with another one. Now only the columns where something changed are restored and drawn again, each character clipped to them. The picture is the same, pixel for pixel: `amiga_actor_redraw=2` checks every frame against the original redraw and logs the differences, `amiga_actor_redraw=0` goes back to the original code. The Black Hole on a 68020 at 14 MHz, scene on the bridge with six characters: about 46 ms per frame instead of 300.
+- SCUMM games up to v6: the resource cache was fixed at 550 KB. The Black Hole needs a little more than that in its first room, so it freed and read back from disk four or five resources in every frame. The cache now follows `amiga_resource_cache` (a quarter of the free memory) like Full Throttle and The Dig, when that is more than 550 KB.
+- SCUMM games: the pass that ages the cached resources took and released a lock for each of a few thousand entries, at the first resource created in a frame. One lock for the whole pass. With the cache above, walking around the first room of The Black Hole: 90-170 ms per frame instead of 440-580.
+- SCUMM v5/v6: the room transition that scrolls the screen moved it pixel by pixel in 40 steps, each with a full c2p. Whole rows are moved at once and the screen goes across in 8 steps.
+
 ## 2026.4.0-aga6 (2026-12-03)
 - SCUMM games: the loop that draws characters at a reduced scale was rewritten: one copy per run byte layout, with pointers and sizes kept in registers. The Black Hole on a 68020 at 14 MHz: frames about 12% shorter than in aga5 (330 ms instead of 377).
 - All games: copying the game screen into the backend's buffer, where it is compared tile by tile to skip the c2p of unchanged parts, is now 68020 assembly, one call per rect. Full Throttle demo intro video on a 68020: 102 s instead of 112.

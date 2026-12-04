@@ -21,6 +21,18 @@ Things found along the way that are not obvious from the code.
 - `isDebugChannelEnabled()` returns at once when no channel was ever enabled. SCUMM calls it on every variable access, about 4% of the time in v6 games.
 - The first start of a game went from 105 s to under 4 s: no BDF font scaling in soft-float, dlmalloc, GUI theme loaded only when the menu is opened.
 
+## Partial actor redraw (SCUMM v6, classic costumes)
+`setActorRedrawFlags()` flags every actor that shares an 8 pixel strip with anything else, in every frame: background back under all of it, whole costume again. `amigaaga-actor-redraw.cpp` redoes only the strips where something changed and draws the unchanged actors clipped to those strips, in the usual order. Things that had to be right for the picture to stay identical:
+- An actor is "unchanged" only if it was checked or fully drawn in the frame before. Whatever happened while it was left alone (another actor drawn over it, a fade, a mask plane cleared by a script) ends in a stock redraw.
+- Clipping a limb to strips: the first column inside the clip can depend on a run that started in the skipped columns, and a scaled limb can draw two cel columns on the same screen column. `test/run_costume_clip_test.sh` draws random limbs whole and clipped and compares every pixel.
+- Shadow pixels (palette entry 13) are drawn as `shadowTable[pixel under it]`, and colour cycling changes the table in about a third of the frames. Each actor keeps the set of colours found under its shadow limbs; a table change counts only if it touches that set.
+- Text and boxes are written over actors with no usage bit: the dirty rows of the virtual screen tell where.
+- Two unchanged actors that swap places in the draw order make the frame a stock one.
+`amiga_actor_redraw=2` redraws the stock way on top of every frame and compares; it was run over the intro and over random walks in The Black Hole (about 50,000 frames, no difference).
+
+## Resource cache (SCUMM up to v6)
+The 550000 byte limit is a problem only for a game that needs more than that at once. The Black Hole does: `expireResources()` ran at every `createResource()`, freed one or two small resources (scripts, sounds) and the game loaded them again a moment later, with a scan of the whole resource table each time. A PC never notices. The profile showed it as `ObtainSemaphore`/`ReleaseSemaphore` (40% of the time, from `increaseResourceCounters()` locking per entry) and `ScummFile::read`.
+
 ## Audio
 Paula is refilled by a separate process ("ScummVM audio", priority 5) waiting on the `audio.device` reply. Before, refills only happened when the main loop called `update()`, and heavy scenes (up to 470 ms between calls) ran the buffers dry. Buffers are 2048 samples. `amiga_audio_task=false` goes back to polling.
 
