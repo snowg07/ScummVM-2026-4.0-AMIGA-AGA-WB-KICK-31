@@ -30,6 +30,14 @@ Things found along the way that are not obvious from the code.
 - Two unchanged actors that swap places in the draw order make the frame a stock one.
 `amiga_actor_redraw=2` redraws the stock way on top of every frame and compares; it was run over the intro and over random walks in The Black Hole (about 100,000 frames, 45,000 of them on the final code, no difference).
 
+## Costume decoding (SCUMM)
+`byleRLEDecodeFast()` picks a decoder by shadow mode, scaling and whether the limb fits in the clip. `amigaaga-costume-scaled.h` replaces the ones for the two common shadow modes (none, and the shadow table of v5/v6) with one method: a table that says how many destination rows the source rows 0..r-1 use, built once per limb, and a 68020 loop that draws a column run by run. Scaling and the vertical clip are both just rows that use no destination row, so the same loop draws scaled limbs, unscaled ones and the ones cut by the top or the bottom of the screen. The original decoders do not all agree on what a scale of 255 means (the scaled ones look it up in the table, the generic loop keeps every row): each path keeps the behaviour of the function it replaces. `test/run_costume_test.sh` and `test/run_costume_decode_test.sh` compare with the original code on random limbs, on a 68020 (asm) and a 68000 (C).
+
+## Screen shake
+`setShakePos()` used to mark the whole screen dirty: a full c2p, about 150 ms, at every step, and SCUMM steps 30 times per second. Now the screen is opened on a bitmap of our own (`SA_BitMap`) that has 8 black rows below the displayed ones; a shake that moves the picture up by 1 to 8 rows and not sideways sets `RasInfo->RyOffset` and calls `ScrollVPort()` (about 4 ms: only the bitplane pointers in the copper list change). Any other shake is drawn as before.
+- An Intuition screen taller than its display clip with `ScreenPosition()` also works, but each move rebuilds the display and takes 16-49 ms; and on PAL the viewport shows the extra rows, so a `ScrollVPort()` on that screen shows what lies after the bitmap.
+- AROS shows a custom bitmap but its `ScrollVPort()` ignores the RasInfo offsets: there the shake stays drawn (`FindResident("aros.library")`).
+
 ## Resource cache (SCUMM up to v6)
 The 550000 byte limit is a problem only for a game that needs more than that at once. The Black Hole does: `expireResources()` ran at every `createResource()`, freed one or two small resources (scripts, sounds) and the game loaded them again a moment later, with a scan of the whole resource table each time. A PC never notices. The profile showed it as `ObtainSemaphore`/`ReleaseSemaphore` (40% of the time, from `increaseResourceCounters()` locking per entry) and `ScummFile::read`.
 

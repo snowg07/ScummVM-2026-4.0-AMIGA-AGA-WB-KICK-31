@@ -268,6 +268,10 @@ with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
   again, not every character in full. The picture is the same. If you
   ever see a difference, in scummvm.ini, section [scummvm]:
     amiga_actor_redraw=0         (the original way, slower)
+- Screen shake (SCUMM games): the screen is scrolled by the hardware
+  instead of being drawn again at every step. If the picture looks wrong
+  while it shakes, in scummvm.ini, section [scummvm]:
+    amiga_hw_shake=0             (the shake is drawn, slower)
 - Starting a game: about 8 seconds.
 - Full Throttle and The Dig videos (official demos): the 68020 at 14 MHz
   decodes about 5 frames per second out of the 10-15 intended and shows

@@ -671,7 +671,7 @@ index bf53cc0c..8b5225df 100644
  	CostumeData _cost;
  
 diff --git a/engines/scumm/base-costume-optimised.cpp b/engines/scumm/base-costume-optimised.cpp
-index 4d44df51..c55ac61f 100644
+index 4d44df51..060e1f0a 100644
 --- a/engines/scumm/base-costume-optimised.cpp
 +++ b/engines/scumm/base-costume-optimised.cpp
 @@ -28,6 +28,10 @@
@@ -742,27 +742,39 @@ index 4d44df51..c55ac61f 100644
  			skipCelLines(compData, linesToSkip);
  			compData.x = _drawActorToRight ? compData.boundsRect.left : (compData.boundsRect.right - 1);
  		}
-@@ -674,6 +707,13 @@ void ByleRLEDecode_Scaled_Mode0(
+@@ -278,6 +311,12 @@ void ByleRLEDecode_Mode0(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
 +#ifdef AMIGAAGA
 +	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
-+	if (AmigaAGACostume::decodeScaled<false, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
-+			_srcPtr, _shadowTable, _palette))
++	if (AmigaAGACostume::decodeUnscaled<false>(*pcompData, _height, pitch, _numStrips, _srcPtr, _shadowTable, _palette))
 +		return;
 +#endif
 +
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -756,6 +796,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
+@@ -354,6 +393,12 @@ void ByleRLEDecode_Mode1(
+ 	const byte *_shadowTable,
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeUnscaled<true>(*pcompData, _height, pitch, _numStrips, _srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
+@@ -674,6 +719,13 @@ void ByleRLEDecode_Scaled_Mode0(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
 +#ifdef AMIGAAGA
 +	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
-+	if (AmigaAGACostume::decodeScaled<false, true>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++	if (AmigaAGACostume::decodeScaled<false, false, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
 +			_srcPtr, _shadowTable, _palette))
 +		return;
 +#endif
@@ -770,13 +782,27 @@ index 4d44df51..c55ac61f 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -838,6 +885,13 @@ void ByleRLEDecode_Scaled_Mode1(
+@@ -756,6 +808,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
+ 	const byte *_shadowTable, /* unused */
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeScaled<false, true, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++			_srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
+@@ -838,6 +897,13 @@ void ByleRLEDecode_Scaled_Mode1(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
 +#ifdef AMIGAAGA
 +	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
-+	if (AmigaAGACostume::decodeScaled<true, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++	if (AmigaAGACostume::decodeScaled<true, false, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
 +			_srcPtr, _shadowTable, _palette))
 +		return;
 +#endif
@@ -784,13 +810,13 @@ index 4d44df51..c55ac61f 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -934,6 +988,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
+@@ -934,6 +1000,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
 +#ifdef AMIGAAGA
 +	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
-+	if (AmigaAGACostume::decodeScaled<true, true>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
++	if (AmigaAGACostume::decodeScaled<true, true, false>(*pcompData, _scaleX, _scaleY, _height, pitch, _numStrips,
 +			_srcPtr, _shadowTable, _palette))
 +		return;
 +#endif
@@ -798,7 +824,33 @@ index 4d44df51..c55ac61f 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -1575,6 +1636,59 @@ static const ByleRLEDecodeFunc byleRLEDecodeScaledTable[10] = {
+@@ -1332,6 +1405,12 @@ void ByleRLEDecode_Mode0_YClip(
+ 	const byte *_shadowTable, /* unused */
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeUnscaled<false>(*pcompData, _height, pitch, _numStrips, _srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 
+ 	const byte *src = _srcPtr;
+@@ -1435,6 +1514,12 @@ void ByleRLEDecode_Mode1_YClip(
+ 	const byte *_shadowTable,
+ 	const uint16 *_palette) {
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: faster version for the 68020, see amigaaga-costume-scaled.h
++	if (AmigaAGACostume::decodeUnscaled<true>(*pcompData, _height, pitch, _numStrips, _srcPtr, _shadowTable, _palette))
++		return;
++#endif
++
+ 	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
+ 	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
+ 
+@@ -1575,6 +1660,59 @@ static const ByleRLEDecodeFunc byleRLEDecodeScaledTable[10] = {
  	ByleRLEDecode_Scaled_Classic_SMask,    // 9: Classic, scaleIndexMask (unconfirmed)
  };
  
@@ -858,6 +910,27 @@ index 4d44df51..c55ac61f 100644
  void BaseCostumeRenderer::byleRLEDecodeFast(ByleRLEData &compData, const byte *xmap) {
  	ShadowMode shadowMode = ShadowMode::Mode0;
  	const byte *shadowTable = _shadowTable;
+@@ -1654,6 +1792,20 @@ void BaseCostumeRenderer::byleRLEDecodeFast(ByleRLEData &compData, const byte *x
+ 		}
+ 	}
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: scaled limbs over the top or the bottom of the clip,
++	// see amigaaga-costume-scaled.h
++	if (scaled && shadowMode == ShadowMode::Mode0) {
++		if (AmigaAGACostume::decodeScaled<false, true, true>(compData, _scaleX, _scaleY, _height, _out.pitch, _numStrips,
++				_srcPtr, shadowTable, _palette))
++			return;
++	} else if (scaled && shadowMode == ShadowMode::Mode1) {
++		if (AmigaAGACostume::decodeScaled<true, true, true>(compData, _scaleX, _scaleY, _height, _out.pitch, _numStrips,
++				_srcPtr, shadowTable, _palette))
++			return;
++	}
++#endif
++
+ 	if (!scaled)
+ 		warning("%s: unexpected call, save your game and report: %d (%d, %d, %d, %d)", __FUNCTION__, (int)shadowMode,
+ 			compData.y, compData.boundsRect.top, compData.y + compData.scaledHeight, compData.boundsRect.bottom);
 diff --git a/engines/scumm/base-costume.h b/engines/scumm/base-costume.h
 index 2ee3dcf9..e1b8b801 100644
 --- a/engines/scumm/base-costume.h

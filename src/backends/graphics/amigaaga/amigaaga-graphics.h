@@ -124,8 +124,21 @@ private:
 
 	int _gameOffsetX = 0;
 	int _gameOffsetY = 0;
+	// the part of the shake that is drawn (the game is that far off its place)
 	int _shakeX = 0;
 	int _shakeY = 0;
+
+	// Screen shake by scrolling the screen, see setShakePos(). The screen's
+	// bitmap is ours and has kShakeRows black rows below the displayed ones:
+	// those are what comes up at the bottom when the picture goes up.
+	enum { kShakeRows = 8 };
+	void *_shakeBitmap = nullptr;	// struct BitMap *, null: the shake is drawn
+	int _wantedShakeX = 0;		// what the engine asked for
+	int _wantedShakeY = 0;
+	int _hwShakeY = 0;			// the part done by scrolling, 0 or negative
+	int _hwShakeShown = 0;		// where the screen is now
+	void splitShake();
+	void applyHardwareShake();
 
 	// size change pending in a transaction
 	bool _inTransaction = false;

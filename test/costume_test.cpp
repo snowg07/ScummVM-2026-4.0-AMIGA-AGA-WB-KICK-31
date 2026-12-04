@@ -174,10 +174,10 @@ int main(int argc, char **argv) {
 		NewFunc fresh;
 		bool indexMask;
 	} variants[] = {
-		{ "Scaled_Mode0", Ref::ByleRLEDecode_Scaled_Mode0, AmigaAGACostume::decodeScaled<false, false>, false },
-		{ "Scaled_Mode0_SMask", Ref::ByleRLEDecode_Scaled_Mode0_SMask, AmigaAGACostume::decodeScaled<false, true>, true },
-		{ "Scaled_Mode1", Ref::ByleRLEDecode_Scaled_Mode1, AmigaAGACostume::decodeScaled<true, false>, false },
-		{ "Scaled_Mode1_SMask", Ref::ByleRLEDecode_Scaled_Mode1_SMask, AmigaAGACostume::decodeScaled<true, true>, true },
+		{ "Scaled_Mode0", Ref::ByleRLEDecode_Scaled_Mode0, AmigaAGACostume::decodeScaled<false, false, false>, false },
+		{ "Scaled_Mode0_SMask", Ref::ByleRLEDecode_Scaled_Mode0_SMask, AmigaAGACostume::decodeScaled<false, true, false>, true },
+		{ "Scaled_Mode1", Ref::ByleRLEDecode_Scaled_Mode1, AmigaAGACostume::decodeScaled<true, false, false>, false },
+		{ "Scaled_Mode1_SMask", Ref::ByleRLEDecode_Scaled_Mode1_SMask, AmigaAGACostume::decodeScaled<true, true, false>, true },
 	};
 	int failures = 0;
 	for (const Variant &v : variants) {
@@ -209,7 +209,7 @@ int main(int argc, char **argv) {
 	clock_t t1 = clock();
 	for (int i = 0; i < loops; i++) {
 		BaseCostumeRenderer::ByleRLEData d = s_case.data;
-		AmigaAGACostume::decodeScaled<true, true>(d, 128, 128, s_case.height, kPitch, kStrips, s_case.src, s_case.shadowTable, s_case.palette);
+		AmigaAGACostume::decodeScaled<true, true, false>(d, 128, 128, s_case.height, kPitch, kStrips, s_case.src, s_case.shadowTable, s_case.palette);
 	}
 	clock_t t2 = clock();
 	printf("speed (%d limbs 40x100 at 50%%): original %ld, new %ld clock ticks\n", loops, (long)(t1 - t0), (long)(t2 - t1));

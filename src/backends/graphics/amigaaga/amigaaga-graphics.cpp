@@ -26,6 +26,7 @@
 #include "backends/graphics/amigaaga/amigaaga-c2p.h"
 #include "backends/graphics/amigaaga/amigaaga-copy.h"
 #include "backends/platform/amigaaga/osystem_amigaaga.h"
+#include "common/config-manager.h"
 #include "common/debug.h"
 #include "common/textconsole.h"
 #include "common/util.h"
@@ -103,7 +104,20 @@ bool AmigaAGAGraphicsManager::openDisplay() {
 	if (ModeNotAvailable(modeId))
 		modeId = LORES_KEY;
 
+	// Screen shake (setShakePos): a bitmap of our own with kShakeRows more
+	// rows than the screen, so that the screen can be scrolled up by that
+	// much. amiga_hw_shake=0: Intuition's bitmap, and the shake is drawn.
+	// Not on AROS: it shows our bitmap, but its ScrollVPort() takes no
+	// notice of the RasInfo offsets, so there would be no shake at all.
+	ConfMan.registerDefault("amiga_hw_shake", true);
+	const bool aros = FindResident((CONST_STRPTR)"aros.library") != nullptr;
+	struct BitMap *shakeBitmap = nullptr;
+	if (ConfMan.getBool("amiga_hw_shake") && !aros)
+		shakeBitmap = AllocBitMap(_screenWidth, _screenHeight + kShakeRows, 8, BMF_DISPLAYABLE | BMF_CLEAR, nullptr);
+
+	// [0] is set below
 	struct TagItem screenTags[] = {
+		{ TAG_IGNORE, (ULONG)shakeBitmap },
 		{ SA_Width, (ULONG)_screenWidth },
 		{ SA_Height, (ULONG)_screenHeight },
 		{ SA_Depth, 8 },
@@ -119,14 +133,33 @@ bool AmigaAGAGraphicsManager::openDisplay() {
 		{ TAG_DONE, 0 }
 	};
 
-	amigaAGATrace("mode %08lx", (unsigned long)modeId);
-	struct Screen *screen = OpenScreenTagList(nullptr, screenTags);
+	amigaAGATrace("mode %08lx, shake bitmap %p%s", (unsigned long)modeId, (void *)shakeBitmap, aros ? " (AROS)" : "");
+	struct Screen *screen = nullptr;
+	if (shakeBitmap) {
+		screenTags[0].ti_Tag = SA_BitMap;
+		screen = OpenScreenTagList(nullptr, screenTags);
+		// a system that opens the screen on a bitmap of its own all the
+		// same: the plain screen
+		if (screen && screen->RastPort.BitMap->Planes[0] != shakeBitmap->Planes[0]) {
+			CloseScreen(screen);
+			screen = nullptr;
+		}
+		if (!screen) {
+			FreeBitMap(shakeBitmap);
+			shakeBitmap = nullptr;
+			screenTags[0].ti_Tag = TAG_IGNORE;
+		}
+	}
+	if (!screen)
+		screen = OpenScreenTagList(nullptr, screenTags);
+	_shakeBitmap = shakeBitmap;
 	if (!screen) {
 		closeDisplay();
 		return false;
 	}
 
-	// use the bitmap Intuition really shows (AROS ignores SA_BitMap).
+	// use the bitmap Intuition really shows: with SA_BitMap it is a struct
+	// of its own with our planes, and a system may not take ours at all.
 	// Interleaved: BytesPerRow is the modulo, Planes[] the first row of each
 	// plane, so the c2p copes with either layout.
 	struct BitMap *bitmap = screen->RastPort.BitMap;
@@ -136,11 +169,11 @@ bool AmigaAGAGraphicsManager::openDisplay() {
 	amigaAGATrace("screen %p: bitmap %p, depth %d, %d bytes per row, planes %p %p, flags %08lx", (void *)screen,
 				  (void *)bitmap, (int)bitmap->Depth, _bytesPerRow, (void *)_planes[0], (void *)_planes[1],
 				  (unsigned long)GetBitMapAttr(bitmap, BMA_FLAGS));
+	_screen = screen;
 	if (bitmap->Depth < 8 || !_planes[7]) {
-		CloseScreen(screen);
+		closeDisplay();
 		return false;
 	}
-	_screen = screen;
 
 	struct TagItem windowTags[] = {
 		{ WA_CustomScreen, (ULONG)screen },
@@ -189,6 +222,10 @@ void AmigaAGAGraphicsManager::closeDisplay() {
 	if (_screen) {
 		CloseScreen((struct Screen *)_screen);
 		_screen = nullptr;
+	}
+	if (_shakeBitmap) {
+		FreeBitMap((struct BitMap *)_shakeBitmap);
+		_shakeBitmap = nullptr;
 	}
 	if (_blankPointer) {
 		FreeVec(_blankPointer);
@@ -359,16 +396,49 @@ void AmigaAGAGraphicsManager::fillScreen(const Common::Rect &r, uint32 col) {
 	addDirtyGameRect(clipped.left, clipped.top, clipped.width(), clipped.height());
 }
 
+// Drawing the shake means a c2p of the whole screen at every step, about
+// 150 ms on a 68020. When the picture goes up by a few rows and not sideways
+// (what SCUMM does: 1 to 3 rows) the screen is scrolled instead, which costs
+// no drawing at all; any other shake is drawn as before.
 void AmigaAGAGraphicsManager::setShakePos(int shakeXOffset, int shakeYOffset) {
-	if (shakeXOffset != _shakeX || shakeYOffset != _shakeY) {
+	if (shakeXOffset != _wantedShakeX || shakeYOffset != _wantedShakeY) {
 		static uint32 s_shakes = 0;
 		if (++s_shakes <= 10 || (s_shakes % 100) == 0)
 			amigaAGATrace("setShakePos #%u: %d,%d", (unsigned)s_shakes, shakeXOffset, shakeYOffset);
-		_shakeX = shakeXOffset;
-		_shakeY = shakeYOffset;
+		_wantedShakeX = shakeXOffset;
+		_wantedShakeY = shakeYOffset;
+		splitShake();
+	}
+}
+
+// The wanted shake as a scroll of the screen (_hwShakeY, shown by the next
+// updateScreen()) or as an offset of the drawn game (_shakeX, _shakeY).
+void AmigaAGAGraphicsManager::splitShake() {
+	int drawnX = _wantedShakeX, drawnY = _wantedShakeY;
+	_hwShakeY = 0;
+	if (_shakeBitmap && drawnX == 0 && drawnY < 0 && drawnY >= -kShakeRows) {
+		_hwShakeY = drawnY;
+		drawnY = 0;
+	}
+	if (drawnX != _shakeX || drawnY != _shakeY) {
+		_shakeX = drawnX;
+		_shakeY = drawnY;
 		if (!_overlayVisible)
 			addFullDirty();
 	}
+}
+
+// Scrolls the screen to where the shake wants it; the overlay is not shaken.
+// ScrollVPort() only rewrites the bitplane pointers in the copper list.
+void AmigaAGAGraphicsManager::applyHardwareShake() {
+	const int wanted = _overlayVisible ? 0 : _hwShakeY;
+	if (wanted == _hwShakeShown)
+		return;
+
+	struct ViewPort *vp = &((struct Screen *)_screen)->ViewPort;
+	vp->RasInfo->RyOffset = -wanted;
+	ScrollVPort(vp);
+	_hwShakeShown = wanted;
 }
 
 void AmigaAGAGraphicsManager::updateScreen() {
@@ -417,6 +487,8 @@ void AmigaAGAGraphicsManager::updateScreen() {
 					  (unsigned long)sumGame, (unsigned long)sumChunky, (unsigned long)sumPlane,
 					  (unsigned long)sumPal, _cursorW, _cursorH, _cursorVisible);
 	}
+
+	applyHardwareShake();
 
 	// cursor moved, redraw old and new spot
 	const Common::Rect cursorRect = getCursorScreenRect();

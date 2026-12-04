@@ -31,7 +31,15 @@
 // short loop that tests the z-buffer mask. The runs of one column are
 // decoded by amigaCostumeColumn_020 (amigaaga-costume.S), the C below does
 // the same and is used when the assembly is not built.
-// Same output as the original, checked by test/run_costume_test.sh.
+//
+// The same tables take the vertical clip: a row outside boundsRect is one
+// that uses no destination row. So the column decoder also draws the limbs
+// that are not scaled (ByleRLEDecode_Mode0/1 and their _YClip variants) and
+// the scaled ones that go over the top or the bottom of the clip (the last
+// loop of byleRLEDecodeFast, which tests the clip and the shadow mode for
+// every pixel).
+// Same output as the original, checked by test/run_costume_test.sh and
+// test/run_costume_decode_test.sh.
 
 #ifndef SCUMM_AMIGAAGA_COSTUME_SCALED_H
 #define SCUMM_AMIGAAGA_COSTUME_SCALED_H
@@ -132,11 +140,25 @@ static void decodeColumn(Column *c) {
 }
 #endif
 
+// rendering is single threaded, keep the tables off the stack; one set for
+// every kind of limb
+static uint16 s_visible[kMaxRows + 1];
+static int32 s_offDst[kMaxRows + 1], s_offMask[kMaxRows + 1];
+// what the tables hold when they are those of an unscaled limb (height 0:
+// something else), most limbs of a costume frame share them
+static struct {
+	int height, top, bottom, pitch, numStrips;
+} s_unscaledTables;
+
 // kMode1: palette entry 13 draws the shadow table (ShadowMode::Mode1),
 // kIndexMask: scale indexes wrap with compData.scaleIndexMask (the _SMask
-// variants). Returns false, having done nothing, if the limb is too tall or
-// the run byte layout is not one of the known ones.
-template<bool kMode1, bool kIndexMask>
+// variants). kClip: the limb goes over the top or the bottom of boundsRect,
+// the way the last loop of byleRLEDecodeFast draws it: rows outside are not
+// drawn, a scale of 255 keeps every row or column whatever the table says,
+// the indexes always wrap (a mask of -1 changes nothing).
+// Returns false, having done nothing, if the limb is too tall or the run
+// byte layout is not one of the known ones.
+template<bool kMode1, bool kIndexMask, bool kClip>
 static bool decodeScaled(
 	BaseCostumeRenderer::ByleRLEData &compData,
 	const byte _scaleX,
@@ -153,22 +175,38 @@ static bool decodeScaled(
 	if (compData.shr < 2 || compData.shr > 4 || compData.mask != (1 << compData.shr) - 1)
 		return false;
 
-	// rendering is single threaded, keep the tables off the stack
-	static uint16 visible[kMaxRows + 1];
-	static int32 offDst[kMaxRows + 1], offMask[kMaxRows + 1];
+	uint16 *const visible = s_visible;
+	int32 *const offDst = s_offDst, *const offMask = s_offMask;
+	s_unscaledTables.height = 0;
+	// destination rows above the clip (kClip)
+	int rowsAbove = 0;
 	{
 		const byte *scaleTable = compData.scaleTable;
 		int index = compData.scaleYIndex;
+		int y = compData.y;
 		uint16 count = 0;
 		for (int r = 0; r <= _height; r++) {
 			visible[r] = count;
 			offDst[r] = count * pitch;
 			offMask[r] = count * _numStrips;
-			if (r < _height && scaleTable[kIndexMask ? (index & compData.scaleIndexMask) : index] < _scaleY)
-				count++;
-			index++;
+			if (r == _height)
+				break;
+			if (kClip) {
+				if (_scaleY == 255 || scaleTable[index++ & compData.scaleIndexMask] < _scaleY) {
+					if (y < compData.boundsRect.top)
+						rowsAbove++;
+					else if (y < compData.boundsRect.bottom)
+						count++;
+					y++;
+				}
+			} else {
+				if (scaleTable[kIndexMask ? (index & compData.scaleIndexMask) : index] < _scaleY)
+					count++;
+				index++;
+			}
 		}
 	}
+	const int32 dstAbove = rowsAbove * pitch, maskAbove = rowsAbove * _numStrips;
 
 	Column c;
 	c.src = _srcPtr;
@@ -187,8 +225,8 @@ static bool decodeScaled(
 
 	bool isNewColumn = true;
 	for (;;) {
-		c.colDst = compData.destPtr;
-		c.colMask = compData.maskPtr + compData.x / 8;
+		c.colDst = compData.destPtr + dstAbove;
+		c.colMask = compData.maskPtr + compData.x / 8 + maskAbove;
 		c.flags = (7 - (compData.x & 7)) | (kMode1 ? kShadowMode : 0) | (kMode1 && !isNewColumn ? kFilterShadow : 0);
 		decodeColumn(&c);
 
@@ -196,15 +234,82 @@ static bool decodeScaled(
 			return true;
 
 		isNewColumn = false;
-		if (compData.scaleTable[compData.scaleXIndex] < _scaleX) {
+		if ((kClip && _scaleX == 255) || compData.scaleTable[compData.scaleXIndex] < _scaleX) {
 			isNewColumn = true;
 			compData.x += compData.scaleXStep;
 			compData.destPtr += compData.scaleXStep;
 		}
-		if (kIndexMask)
+		if (kIndexMask || kClip)
 			compData.scaleXIndex = (compData.scaleXIndex + compData.scaleXStep) & compData.scaleIndexMask;
 		else
 			compData.scaleXIndex += compData.scaleXStep;
+	}
+}
+
+// Limbs that are not scaled, inside boundsRect or over its top or bottom
+// (ByleRLEDecode_Mode0/1 and Mode0/1_YClip): source rows [top, bottom) are
+// the ones drawn. Returns false, having done nothing, in the same cases as
+// decodeScaled.
+template<bool kMode1>
+static bool decodeUnscaled(
+	BaseCostumeRenderer::ByleRLEData &compData,
+	const int _height,
+	const int pitch,
+	const int _numStrips,
+	const byte *_srcPtr,
+	const byte *_shadowTable,
+	const uint16 *_palette) {
+
+	if (_height <= 0 || _height > kMaxRows)
+		return false;
+	if (compData.shr < 2 || compData.shr > 4 || compData.mask != (1 << compData.shr) - 1)
+		return false;
+
+	const int top = CLIP<int>(compData.boundsRect.top - compData.y, 0, _height);
+	const int bottom = CLIP<int>(compData.boundsRect.bottom - compData.y, top, _height);
+
+	if (s_unscaledTables.height != _height || s_unscaledTables.top != top || s_unscaledTables.bottom != bottom ||
+		s_unscaledTables.pitch != pitch || s_unscaledTables.numStrips != _numStrips) {
+		for (int r = 0; r <= _height; r++) {
+			const int count = CLIP(r, top, bottom) - top;
+			s_visible[r] = count;
+			s_offDst[r] = count * pitch;
+			s_offMask[r] = count * _numStrips;
+		}
+		s_unscaledTables.height = _height;
+		s_unscaledTables.top = top;
+		s_unscaledTables.bottom = bottom;
+		s_unscaledTables.pitch = pitch;
+		s_unscaledTables.numStrips = _numStrips;
+	}
+	const int32 dstAbove = top * pitch, maskAbove = top * _numStrips;
+
+	Column c;
+	c.src = _srcPtr;
+	c.offDst = s_offDst + _height;
+	c.offMask = s_offMask + _height;
+	c.visible = s_visible + _height;
+	c.palette = _palette;
+	c.shadowTable = _shadowTable;
+	c.height = _height;
+	// as the original: a stored run continues with one row less
+	c.len = compData.repLen ? compData.repLen - 1 : 0;
+	c.color = compData.repColor;
+	c.pitch = pitch;
+	c.numStrips = _numStrips;
+	c.shr = compData.shr;
+
+	for (;;) {
+		c.colDst = compData.destPtr + dstAbove;
+		c.colMask = compData.maskPtr + compData.x / 8 + maskAbove;
+		c.flags = (7 - (compData.x & 7)) | (kMode1 ? kShadowMode : 0);
+		decodeColumn(&c);
+
+		if (--compData.skipWidth == 0)
+			return true;
+
+		compData.x += compData.scaleXStep;
+		compData.destPtr += compData.scaleXStep;
 	}
 }
 

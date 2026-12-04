@@ -58,7 +58,7 @@ Releases are published by `.github/workflows/publish-release.yml`: push a branch
 - `src/backends/mixer/amigaaga/`: Paula through `audio.device`, refilled by its own process
 - `src/backends/events/amigaaga/`, `src/backends/fs/amigaos3/`: input and filesystem
 - `src/engines/scumm/smush/codec37m68k.S`: codec37 in 68020 asm
-- `src/engines/scumm/amigaaga-costume*`: scaled costumes (characters drawn smaller in the distance), column loop in 68020 asm
+- `src/engines/scumm/amigaaga-costume*`: characters (scaled, at full size, cut by the screen edge) drawn by a column loop in 68020 asm
 - `src/engines/scumm/amigaaga-actor-redraw.cpp`: v6 characters redrawn only in the 8 pixel columns where something changed
 - `patches/`: changes to the ScummVM core (configure, guards, audio at 11025 Hz, memory and speed tweaks for v6/v7, ...)
 - `installer/`: Install-ScummVM, the floppy installer
@@ -67,7 +67,7 @@ Releases are published by `.github/workflows/publish-release.yml`: push a branch
 - `docs/`: [notes](docs/NOTES.md), [the Kickstart 3.1 math bug](docs/verification.md), [a look at NovaCoder's AGA port](docs/novacoder-port.md)
 
 ## Tests
-On the host: c2p against a reference, the software IEEE mul/div against the FPU (8 million cases), `memcpy`/`memset` against libc. Under vamos (68020 emulation): the asm c2p, codec37, codec47, scaled costumes and screen copy against the C versions, costume limbs clipped to columns against the same limbs drawn whole; the asm tests were also checked against deliberately broken code. `tools/opcheck.py` checks that the executables contain no FPU, MMU or 040/060 instructions. In FS-UAE: the games listed in README-AGA.txt, the installer from floppies, the Converter's archives and disks started from Workbench.
+On the host: c2p against a reference, the software IEEE mul/div against the FPU (8 million cases), `memcpy`/`memset` against libc. Under vamos (68020 emulation): the asm c2p, codec37, codec47, costumes (scaled, unscaled, cut by the top or bottom of the screen) and screen copy against the C versions, costume limbs clipped to columns against the same limbs drawn whole; the asm tests were also checked against deliberately broken code. `tools/opcheck.py` checks that the executables contain no FPU, MMU or 040/060 instructions. In FS-UAE: the games listed in README-AGA.txt, the installer from floppies, the Converter's archives and disks started from Workbench.
 
 ## Known limitations
 - No AdLib/MIDI emulation by default, too heavy for a 68020. Speech, effects, WAV tracks, the Paula music of the Amiga versions and iMuse Digital work.
