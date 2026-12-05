@@ -18,7 +18,7 @@ All the engines together don't fit in 8 MB of Fast RAM (the common core alone is
 
 Games that need more than 320 pixels, 16-bit color or 3D are out: SCI32 (Gabriel Knight, Phantasmagoria, ...), The Feeble Files, I Have No Mouth, Discworld 2, Broken Sword, The Neverhood, Toonstruck, the Humongous games and The Curse of Monkey Island. Rebel Assault, Lands of Lore and Eye of the Beholder aren't included either.
 
-The tests were made in FS-UAE (A1200, 68020 at 14 MHz, 8 MB Fast, Kickstart 3.1) with 40 free games and demos from scummvm.org; the MIDI output through CAMD, which an emulator cannot play, was tried by the users of a test build on their Amigas. The results are in the STATUS section of [`README-AGA.txt`](dist-files/README-AGA.txt), which is also the user manual.
+The tests were made in FS-UAE (A1200, 68020 at 14 MHz, 8 MB Fast, Kickstart 3.1) with 40 free games and demos from scummvm.org; the MIDI output through CAMD was not run in the emulator: it was tried by the users of a test build on their Amigas. The results are in the STATUS section of [`README-AGA.txt`](dist-files/README-AGA.txt), which is also the user manual.
 
 The [Converter](converter/README.md) prepares the games on a Windows PC: drop the game's ZIP on it and it finds the game, picks the executable and writes an LHA archive, a standalone LHA with ScummVM included, or an HDF disk for emulators. It also converts the audio tracks and ScummVM Tools audio, extracts the Remastered editions, can set a game up for a MIDI device and tells you when a game can't run.
 
@@ -74,7 +74,7 @@ On the host: c2p against a reference, the software IEEE mul/div against the FPU 
 - No compressed audio: Ogg/MP3/FLAC tracks have to be converted (the Converter or `tools/ogg2wav.sh` do it).
 - Full-screen redraws run at 3-4 fps on a 14 MHz 68020, the Full Throttle and Dig videos at about 5 decoded frames per second. Day of the Tentacle, Sam & Max and the fan games on that engine skip the drawing of a frame when the machine is behind (`amiga_frame_skip`).
 - The first opening of the ScummVM menu takes about 25 seconds (theme parsing).
-- The tests behind this repository are all under emulation: reports from real hardware are welcome.
+- Apart from the CAMD test build, the tests behind this repository are all under emulation: reports from real hardware are welcome.
 
 ## Thanks
 - The ScummVM team, for ScummVM itself.

@@ -329,7 +329,7 @@ void layout() {
 	y += S(30) + S(8);
 	MoveWindow(g_progress, m, y, w, S(16), TRUE);
 	y += S(16) + S(8);
-	MoveWindow(g_log, m, y, w, rc.bottom - y - m, TRUE);
+	MoveWindow(g_log, m, y, w, rc.bottom - y - m > 0 ? rc.bottom - y - m : 0, TRUE);
 }
 
 void createControls() {
@@ -402,6 +402,15 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		MINMAXINFO *mmi = (MINMAXINFO *)lp;
 		mmi->ptMinTrackSize.x = S(560);
 		mmi->ptMinTrackSize.y = S(582);
+		// never more than the screen has, or the size chosen at the start
+		// for a low screen would be raised again
+		RECT work;
+		if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
+			if (mmi->ptMinTrackSize.x > work.right - work.left)
+				mmi->ptMinTrackSize.x = work.right - work.left;
+			if (mmi->ptMinTrackSize.y > work.bottom - work.top)
+				mmi->ptMinTrackSize.y = work.bottom - work.top;
+		}
 		return 0;
 	}
 	case WM_CTLCOLORSTATIC:
@@ -589,8 +598,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 	// (the log box takes what is left)
 	int winX = CW_USEDEFAULT, winY = CW_USEDEFAULT, winW = S(720), winH = S(702);
 	RECT work;
-	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0) && winH > work.bottom - work.top) {
-		winH = work.bottom - work.top;
+	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0) &&
+		(winH > work.bottom - work.top || winW > work.right - work.left)) {
+		if (winH > work.bottom - work.top)
+			winH = work.bottom - work.top;
 		if (winW > work.right - work.left)
 			winW = work.right - work.left;
 		winX = work.left + (work.right - work.left - winW) / 2;

@@ -25,8 +25,9 @@
  * music_driver=null is the global default, OPL emulation is way too slow on
  * a 14 MHz 68020. But null also kills the cheap music of engines that only
  * open it through the MIDI device selection (AGI even loses its sfx), so
- * those get the cheapest device that still plays: Amiga/Paula drivers for
- * Amiga versions, PCjr or PC speaker square waves for PC ones.
+ * those get the cheapest device that still plays: PCjr or PC speaker square
+ * waves, and for the Amiga and Mac versions of SCI and DGDS the device that
+ * leads to their Paula sample drivers.
  * Written to the transient domain (cleared after each game), and only if the
  * user picked nothing (cmdline, game options, global other than null/auto).
  * A MIDI device (camd) picked for all games or on the Play icon does not
@@ -59,10 +60,10 @@ const char *musicDriverFor(const Common::String &engine, const Common::String &g
 	const bool amigaLike = platform == Common::kPlatformAmiga || platform == Common::kPlatformMacintosh;
 
 	if (engine == "agi") {
+		// SOUND_EMU_PCJR, 3 squares + noise, for the Amiga versions too: the
+		// "amiga" device is the old Sarien generator (no samples, heavier).
 		// Apple II/IIgs/CoCo3 ignore it, DOS AGIv1 is forced to PCjr anyway
-		if (platform == Common::kPlatformAmiga)
-			return "amiga";		// SOUND_EMU_AMIGA (sampled instruments)
-		return "pcjr";			// SOUND_EMU_PCJR, 3 squares + noise
+		return "pcjr";
 	}
 	if (engine == "sci") {
 		// Amiga/Mac sample drivers hang off MT_ADLIB (sci/sound/music.cpp),
@@ -115,7 +116,7 @@ void applyMusicDefault(const Common::String &domain, const Common::String &engin
 	// MIDI device instead (music_driver=camd for all games, MUSIC_DRIVER=camd
 	// on the Play icon) they would send their notes to it or go silent.
 	const bool paulaOnly = (platform == Common::kPlatformAmiga || platform == Common::kPlatformMacintosh) &&
-						   (Common::String(driver) == "adlib" || Common::String(driver) == "amiga");
+						   Common::String(driver) == "adlib";
 	// user's choice wins (cmdline, game, global). On the command line (and
 	// the Play icon) anything counts, null too. In scummvm.ini null/auto
 	// don't: the port writes null as the global default, and older builds
@@ -126,7 +127,7 @@ void applyMusicDefault(const Common::String &domain, const Common::String &engin
 		if (!ConfMan.hasKey("music_driver", d))
 			continue;
 		const Common::String choice = ConfMan.get("music_driver", d);
-		if (paulaOnly && choice == "camd") {
+		if (paulaOnly && choice.equalsIgnoreCase("camd")) {
 			camdPassedOver = true;
 			continue;
 		}

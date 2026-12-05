@@ -130,10 +130,12 @@ uint64_t writeArchive(const std::string &pkg, const std::string &lhaPath, const 
 	return total;
 }
 
-std::string baseReadme(const std::string &version, int disks, const std::vector<Variant> &addons) {
+std::string baseReadme(const std::string &version, int disks, const std::vector<Variant> &addons, uint64_t unpacked) {
 	std::string extra;
 	for (const Variant &v : addons)
 		extra += "  " + v.exe + std::string(v.exe.size() < 18 ? 18 - v.exe.size() : 1, ' ') + "ScummVM-AGA-" + version + "-" + v.set + "-ADF.zip\n";
+	// what the installer asks for (size + 10% + 64K), in whole megabytes
+	const uint64_t needed = (unpacked + unpacked / 10 + 65536 + 1048575) / 1048576;
 	return "ScummVM-AGA " + version + " - installation floppies (" + std::to_string(disks) + ")\n"
 		"=====================================================\n"
 		"\n"
@@ -142,7 +144,7 @@ std::string baseReadme(const std::string &version, int disks, const std::vector<
 		"1. Boot the Workbench from the hard disk.\n"
 		"2. Insert disk 1 (ScummVM-AGA-1) and open the \"Install-ScummVM\" icon.\n"
 		"3. Choose the drawer in which to create the \"ScummVM-AGA\" drawer\n"
-		"   (for example Work:). About 9 MB of free space are needed.\n"
+		"   (for example Work:). About " + std::to_string(needed) + " MB of free space are needed.\n"
 		"4. When AmigaDOS asks for the volume ScummVM-AGA-2, ScummVM-AGA-3, ...\n"
 		"   insert the disk with that number.\n"
 		"5. At the end the installer offers to add to S:User-Startup\n"
@@ -363,7 +365,7 @@ int main(int argc, char **argv) {
 			ds.folder = kFolder;
 			ds.adfBase = base;
 			writeDisks(ds, archive, unpacked, version, installerExe,
-					   [&](int disks) { return baseReadme(version, disks, addons); }, out, rep);
+					   [&](int disks) { return baseReadme(version, disks, addons, unpacked); }, out, rep);
 		}
 
 		// 3. one add-on set per other executable, unpacked into the ScummVM-AGA drawer

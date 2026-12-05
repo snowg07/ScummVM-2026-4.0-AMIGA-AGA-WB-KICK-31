@@ -230,10 +230,10 @@ Emulating the AdLib FM chip is too heavy for a 68020 at 14 MHz: the
 AdLib/MIDI music of PC games is off by default. Instead, each engine
 uses the lightest device that can still play the game's music:
 - Amiga versions (Simon, Elvira, Future Wars, Operation Stealth, Nippon
-  Safes, Flight of the Amazon Queen, Gobliiins, ITE, the Sierra and
+  Safes, Flight of the Amazon Queen, Gobliiins, ITE, the Sierra SCI and
   LucasArts games for Amiga, ...): their original Paula music;
-- Sierra AGI and SCI games for PC: the PCjr/Tandy music and sound effects
-  (3 square-wave voices), as on those machines;
+- Sierra AGI games, and SCI games for PC: the PCjr/Tandy music and sound
+  effects (3 square-wave voices), as on those machines;
 - Kyrandia 1 and 2 and the MADS games for PC: the PC speaker;
 - all games: digital voices and effects, WAV tracks, and the digital
   (iMuse) music of Full Throttle and The Dig.
@@ -247,9 +247,13 @@ game's options or in the global options. To turn it off, in scummvm.ini,
 section [scummvm]:
   amiga_music_defaults=false
 The PC speaker music of Kyrandia takes about a fifth of the speed on a
-68020 at 14 MHz. For a game without music, add this tool type to its
-"Play" icon (Information... in the Workbench Icons menu):
+68020 at 14 MHz. To turn off the music that comes from this choice (PC
+speaker, PCjr, the Sierra and Gobliiins music for Amiga), add this tool
+type to the game's "Play" icon (Information... in the Workbench Icons
+menu):
   MUSIC_DRIVER=null
+It does nothing to the Paula music of the other Amiga versions, to
+digital music or to WAV tracks.
 With a 68030/040/060 you can try setting "adlib" as the music device in
 the options.
 
@@ -283,8 +287,8 @@ have PC speaker or PCjr music (Maniac Mansion, Zak McKracken, ...) play
 that. If camd.library is missing, ScummVM stops with "Could not open
 'camd.library'". If the name in MUSIC_DRIVER is not a device ScummVM
 knows, the tool type is ignored.
-The MIDI output cannot be tried under emulation (no camd.library, no
-MIDI device): see STATUS.
+The MIDI output was not tried under emulation (the test setup had no
+camd.library and no MIDI device): see STATUS.
 
 
 KEYS
@@ -401,11 +405,13 @@ an error, and a port named in ENV:DefMidiOut is read correctly. Tested
 here: the tool types written by the Converter, the message when
 camd.library is missing, a mistyped MUSIC_DRIVER. Not tested, for lack
 of game files: the Amiga and Mac versions of the Sierra games, with or
-without CAMD.
+without CAMD, and the look of the AGI games for Amiga, Apple IIgs,
+Atari ST and Mac started from the "Play" icon (they now get their own
+platform's colours, pointer and menus).
 
-All the tests above were made under emulation: please report any problems
-on real hardware, attaching PROGDIR:scummvm.log (start with
---debuglevel=1).
+Apart from the CAMD test build, all the tests above were made under
+emulation: please report any problems on real hardware, attaching
+PROGDIR:scummvm.log (start with --debuglevel=1).
 
 
 THANKS
