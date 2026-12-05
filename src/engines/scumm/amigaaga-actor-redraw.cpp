@@ -364,6 +364,7 @@ void Actor::amigaNoteFullDraw(BaseCostumeRenderer *bcr) {
 	_amigaSeenFrame = _vm->_amigaFrame;
 	_amigaSignature[0] = bcr->_amigaSignature[0];
 	_amigaSignature[1] = bcr->_amigaSignature[1];
+	_amigaWholeOnly = bcr->_amigaWholeOnly;
 	// drawActorCostume() has just set _needRedraw to that
 	_amigaPartlyHidden = _needRedraw;
 	_amigaOwedRedraw = false;
@@ -559,8 +560,10 @@ bool ScummEngine::amigaPlanActorRedraw() {
 		Actor *a = _actors[j];
 		if (a->_amigaStockRedraw || a->_needRedraw) {
 			const bool asked = a->_needRedraw;
+			// (an unchanged actor is drawn from the limbs of its last full
+			// draw: if one of them cannot be drawn in strips, the stock way)
 			bool same = a->_costume && a->isInCurrentRoom() && !a->_drawToBackBuf && a->_top != 0x7fffffff &&
-				a->_amigaSeenFrame + 1 == _amigaFrame;
+				a->_amigaSeenFrame + 1 == _amigaFrame && !a->_amigaWholeOnly;
 			// A new shadow table: did it change for the colours under the
 			// shadow pixels of this actor?
 			if (same && a->_amigaShadow && a->_amigaShadowGen != _amigaShadowGen)

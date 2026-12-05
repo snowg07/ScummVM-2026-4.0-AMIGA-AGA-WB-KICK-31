@@ -31,5 +31,6 @@ for CPU in 68020 68000; do
 			"$SRC/engines/scumm/base-costume-optimised.cpp" -o "$OUT/clip$CPU"
 	fi
 	echo "== $CPU"
-	(cd "$OUT" && vamos -C 68020 -m 8192 clip$CPU "$LIMBS")
+	(cd "$OUT" && vamos -C 68020 -m 8192 clip$CPU "$LIMBS") || FAILED=1
 done
+exit ${FAILED:-0}

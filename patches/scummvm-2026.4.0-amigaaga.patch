@@ -723,10 +723,10 @@ index 7c48e492..0effde72 100644
  
  	for (int i = 1; i < _numActors; i++) {
 diff --git a/engines/scumm/actor.h b/engines/scumm/actor.h
-index bf53cc0c..427f6f25 100644
+index bf53cc0c..3885ddf2 100644
 --- a/engines/scumm/actor.h
 +++ b/engines/scumm/actor.h
-@@ -143,6 +143,45 @@ public:
+@@ -143,6 +143,46 @@ public:
  	bool _ignoreTurns = false;
  	bool _drawToBackBuf = false;
  	int32 _layer = 0;
@@ -756,6 +756,7 @@ index bf53cc0c..427f6f25 100644
 +	uint32 _amigaShadowSet[8] = {};		// the colours they can have been drawn over, one bit each
 +	uint32 _amigaShadowGen = 0;			// ScummEngine::_amigaShadowGen when they were last looked at
 +	uint32 _amigaSignature[2] = {};		// BaseCostumeRenderer::_amigaSignature of the last full draw
++	bool _amigaWholeOnly = false;		// BaseCostumeRenderer::_amigaWholeOnly of the last full draw
 +	bool _amigaPartlyHidden = false;	// which was cut by a side of the screen: the stock code redraws those every frame
 +	bool _amigaOwedRedraw = false;		// the stock code would have _needRedraw on (a redraw of the same picture was left out)
 +	uint32 _amigaDryFrame = 0;			// ScummEngine::_amigaFrame of the dry run that gave
@@ -773,7 +774,7 @@ index bf53cc0c..427f6f25 100644
  	CostumeData _cost;
  
 diff --git a/engines/scumm/base-costume-optimised.cpp b/engines/scumm/base-costume-optimised.cpp
-index 4d44df51..0ab2b9bb 100644
+index 4d44df51..8399ba5a 100644
 --- a/engines/scumm/base-costume-optimised.cpp
 +++ b/engines/scumm/base-costume-optimised.cpp
 @@ -28,6 +28,10 @@
@@ -800,20 +801,24 @@ index 4d44df51..0ab2b9bb 100644
  
  	if (actorIsScaled) {
  		/* Scale direction */
-@@ -175,6 +185,12 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+@@ -175,6 +185,16 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
  	}
  
  	compData.scaleXIndex = startScaleIndexX;
 +#ifdef AMIGAAGA
-+	// a clip can skip many columns: keep the index in the table, where the
-+	// draw of the whole limb has it at that column
-+	if (_amigaClipRight && actorIsScaled)
++	// Columns skipped at the side of the screen (or by a clip) can take the
++	// index out of the table. The loops above wrap it, and so do the decoders
++	// from their second step on, but the stock code makes the first step
++	// with the index as it is: a byte before or after the table, whatever
++	// the linker put there. Wrapped here, the first step is the one the
++	// rectangle above was worked out with.
++	if (actorIsScaled)
 +		compData.scaleXIndex &= compData.scaleIndexMask;
 +#endif
  	compData.scaleYIndex = startScaleIndexY;
  	compData.skipWidth = _width;
  	compData.scaleXStep = _drawActorToRight ? 1 : -1;
-@@ -202,6 +218,10 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+@@ -202,6 +222,10 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
  		dirtyRect.right++;
  	}
  
@@ -824,7 +829,7 @@ index 4d44df51..0ab2b9bb 100644
  	markAsDirty(dirtyRect, compData, decode);
  	if (!decode)
  		return 0;
-@@ -211,6 +231,18 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+@@ -211,6 +235,18 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
  		return 0;
  	}
  
@@ -843,7 +848,7 @@ index 4d44df51..0ab2b9bb 100644
  	if (rect.left >= compData.boundsRect.right || rect.right <= compData.boundsRect.left) {
  		decode = false;
  		return 0;
-@@ -221,6 +253,11 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+@@ -221,6 +257,11 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
  	if (linesToSkip > 0) {
  		if (!amiOrPcEngCost && !c64Cost) {
  			compData.skipWidth -= linesToSkip;
@@ -855,7 +860,24 @@ index 4d44df51..0ab2b9bb 100644
  			skipCelLines(compData, linesToSkip);
  			compData.x = _drawActorToRight ? compData.boundsRect.left : (compData.boundsRect.right - 1);
  		}
-@@ -278,6 +315,12 @@ void ByleRLEDecode_Mode0(
+@@ -261,6 +302,16 @@ byte BaseCostumeRenderer::paintCelByleRLECommon(
+ 		return 2;
+ 	}
+ 
++#ifdef AMIGAAGA
++	// Scale 255 across only, over the top or the bottom of the clip: that
++	// decoder steps on every column, while the counts above follow the table,
++	// whose entry 255 never steps. A draw in strips would not put the columns
++	// where this one does.
++	if (!_amigaClipRight && actorIsScaled && _scaleX == 255 && compData.skipWidth > 1 &&
++		(compData.y < compData.boundsRect.top || compData.y + compData.scaledHeight > compData.boundsRect.bottom))
++		_amigaWholeOnly = true;
++#endif
++
+ 	compData.destPtr = (byte *)_out.getBasePtr(compData.x, compData.y);
+ 
+ 	return drawFlag;
+@@ -278,6 +329,12 @@ void ByleRLEDecode_Mode0(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
@@ -868,7 +890,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -354,6 +397,12 @@ void ByleRLEDecode_Mode1(
+@@ -354,6 +411,12 @@ void ByleRLEDecode_Mode1(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
@@ -881,7 +903,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -674,6 +723,13 @@ void ByleRLEDecode_Scaled_Mode0(
+@@ -674,6 +737,13 @@ void ByleRLEDecode_Scaled_Mode0(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
@@ -895,7 +917,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -756,6 +812,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
+@@ -756,6 +826,13 @@ void ByleRLEDecode_Scaled_Mode0_SMask(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
@@ -909,7 +931,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -838,6 +901,13 @@ void ByleRLEDecode_Scaled_Mode1(
+@@ -838,6 +915,13 @@ void ByleRLEDecode_Scaled_Mode1(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
@@ -923,7 +945,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -934,6 +1004,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
+@@ -934,6 +1018,13 @@ void ByleRLEDecode_Scaled_Mode1_SMask(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
@@ -937,7 +959,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -1332,6 +1409,12 @@ void ByleRLEDecode_Mode0_YClip(
+@@ -1332,6 +1423,12 @@ void ByleRLEDecode_Mode0_YClip(
  	const byte *_shadowTable, /* unused */
  	const uint16 *_palette) {
  
@@ -950,7 +972,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  
  	const byte *src = _srcPtr;
-@@ -1435,6 +1518,12 @@ void ByleRLEDecode_Mode1_YClip(
+@@ -1435,6 +1532,12 @@ void ByleRLEDecode_Mode1_YClip(
  	const byte *_shadowTable,
  	const uint16 *_palette) {
  
@@ -963,7 +985,7 @@ index 4d44df51..0ab2b9bb 100644
  	BaseCostumeRenderer::ByleRLEData &compData = *pcompData;
  	//warning("%s: unexpected call, save your game and report", __FUNCTION__);
  
-@@ -1575,6 +1664,59 @@ static const ByleRLEDecodeFunc byleRLEDecodeScaledTable[10] = {
+@@ -1575,6 +1678,59 @@ static const ByleRLEDecodeFunc byleRLEDecodeScaledTable[10] = {
  	ByleRLEDecode_Scaled_Classic_SMask,    // 9: Classic, scaleIndexMask (unconfirmed)
  };
  
@@ -1023,7 +1045,7 @@ index 4d44df51..0ab2b9bb 100644
  void BaseCostumeRenderer::byleRLEDecodeFast(ByleRLEData &compData, const byte *xmap) {
  	ShadowMode shadowMode = ShadowMode::Mode0;
  	const byte *shadowTable = _shadowTable;
-@@ -1654,6 +1796,20 @@ void BaseCostumeRenderer::byleRLEDecodeFast(ByleRLEData &compData, const byte *x
+@@ -1654,6 +1810,20 @@ void BaseCostumeRenderer::byleRLEDecodeFast(ByleRLEData &compData, const byte *x
  		}
  	}
  
@@ -1045,10 +1067,10 @@ index 4d44df51..0ab2b9bb 100644
  		warning("%s: unexpected call, save your game and report: %d (%d, %d, %d, %d)", __FUNCTION__, (int)shadowMode,
  			compData.y, compData.boundsRect.top, compData.y + compData.scaledHeight, compData.boundsRect.bottom);
 diff --git a/engines/scumm/base-costume.h b/engines/scumm/base-costume.h
-index 2ee3dcf9..4a0c70e0 100644
+index 2ee3dcf9..c0a35fcd 100644
 --- a/engines/scumm/base-costume.h
 +++ b/engines/scumm/base-costume.h
-@@ -82,6 +82,38 @@ public:
+@@ -82,6 +82,43 @@ public:
  	bool _skipLimbs;
  	bool _actorDrawVirScr;
  
@@ -1072,10 +1094,15 @@ index 2ee3dcf9..4a0c70e0 100644
 +	uint32 _amigaPaletteSignature[2] = {};
 +	// of the limb paintCelByleRLECommon() is at, for the signature
 +	int _amigaLinesToSkip = 0, _amigaTrailingLinesToSkip = 0;
++	// A limb was drawn that a clip would not draw the same, see
++	// paintCelByleRLECommon(). Set by draws without a clip that are not dry
++	// runs.
++	bool _amigaWholeOnly = false;
 +	void amigaResetNotes() {
 +		_amigaHullLeft = 0x7fff;
 +		_amigaHullRight = -0x8000;
 +		_amigaShadowLimb = false;
++		_amigaWholeOnly = false;
 +		for (int i = 0; i < 8; i++)
 +			_amigaShadowUnder[i] = 0;
 +		_amigaSignature[0] = _amigaSignature[1] = 0;
@@ -1087,7 +1114,7 @@ index 2ee3dcf9..4a0c70e0 100644
  
  protected:
  	ScummEngine *_vm;
-@@ -180,6 +212,10 @@ protected:
+@@ -180,6 +217,10 @@ protected:
  	void byleRLEDecodeFast(ByleRLEData &compData, const byte *xmap);
  #endif
  	void skipCelLines(ByleRLEData &compData, int num);
