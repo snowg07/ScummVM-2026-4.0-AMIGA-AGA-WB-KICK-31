@@ -365,8 +365,8 @@ void createControls() {
 	g_audio22 = make(L"BUTTON", L"Audio 22050 Hz (68030 or better; 11025 Hz for the 68020)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_AUDIO22);
 	make(L"STATIC", L"Music:", 0, IDC_LBL_MUSIC);
 	// off by default: needs camd.library and a MIDI interface on the Amiga
-	g_camd = make(L"BUTTON", L"MIDI device through CAMD (the Amiga needs camd.library and a MIDI interface)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_CAMD);
-	g_camdMT32 = make(L"BUTTON", L"It is a Roland MT-32 or an mt32-pi in MT-32 mode (off: General MIDI)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_CAMD_MT32);
+	g_camd = make(L"BUTTON", L"MIDI device through CAMD (needs camd.library and a MIDI interface)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_CAMD);
+	g_camdMT32 = make(L"BUTTON", L"Roland MT-32 or mt32-pi in MT-32 mode (off: General MIDI)", BS_AUTOCHECKBOX | WS_TABSTOP, IDC_CAMD_MT32);
 	EnableWindow(g_camdMT32, FALSE);
 	SendMessageW(g_lha, BM_SETCHECK, BST_CHECKED, 0);
 	SendMessageW(g_hdf, BM_SETCHECK, BST_CHECKED, 0);

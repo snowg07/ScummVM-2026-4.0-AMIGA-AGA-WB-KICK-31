@@ -29,6 +29,9 @@
  * Amiga versions, PCjr or PC speaker square waves for PC ones.
  * Written to the transient domain (cleared after each game), and only if the
  * user picked nothing (cmdline, game options, global other than null/auto).
+ * A MIDI device (camd) picked for all games or on the Play icon does not
+ * count for the Amiga and Mac versions that need their default to get to
+ * Paula.
  * amiga_music_defaults=false in scummvm.ini turns it off.
  *
  * Screen is 320 wide max, so SCI Mac/Win hi-res (640x400) is off too unless
@@ -93,27 +96,35 @@ bool userSet(const char *key, const Common::String &domain) {
 
 void applyMusicDefault(const Common::String &domain, const Common::String &engine, const Common::String &gameId,
 					   Common::Platform platform) {
+	// An unknown id on the command line (a mistyped MUSIC_DRIVER tool type on
+	// the Play icon) has been turned into auto by now: drop it, scummvm.ini
+	// and the defaults decide as if it was not there
+	if (ConfMan.hasKey("music_driver", Common::ConfigManager::kTransientDomain) &&
+		ConfMan.get("music_driver", Common::ConfigManager::kTransientDomain) == "auto")
+		ConfMan.removeKey("music_driver", Common::ConfigManager::kTransientDomain);
 	ConfMan.registerDefault("amiga_music_defaults", true);
 	if (!ConfMan.getBool("amiga_music_defaults"))
 		return;
-	// user's choice wins (cmdline, game, global). null/auto in the game domain
-	// don't count, older builds of this port wrote the global null there on
-	// --auto-detect
-	if (ConfMan.hasKey("music_driver", Common::ConfigManager::kTransientDomain))
-		return;
-	if (ConfMan.hasKey("music_driver", domain)) {
-		const Common::String own = ConfMan.get("music_driver", domain);
-		if (own != "null" && own != "auto")
-			return;
-	}
-	if (ConfMan.hasKey("music_driver", Common::ConfigManager::kApplicationDomain)) {
-		const Common::String global = ConfMan.get("music_driver", Common::ConfigManager::kApplicationDomain);
-		if (global != "null" && global != "auto")
-			return;
-	}
 	const char *driver = musicDriverFor(engine, gameId, platform);
 	if (!driver)
 		return;
+	// The music of these Amiga and Mac versions is samples played by Paula,
+	// and the engine only gets to that driver through the default: with a
+	// MIDI device instead (music_driver=camd for all games, MUSIC_DRIVER=camd
+	// on the Play icon) they would send their notes to it or go silent.
+	const bool paulaOnly = (platform == Common::kPlatformAmiga || platform == Common::kPlatformMacintosh) &&
+						   (Common::String(driver) == "adlib" || Common::String(driver) == "amiga");
+	// user's choice wins (cmdline, game, global). null/auto don't count,
+	// older builds of this port wrote the global null to the game domain on
+	// --auto-detect
+	const Common::String domains[] = { Common::ConfigManager::kTransientDomain, domain, Common::ConfigManager::kApplicationDomain };
+	for (const Common::String &d : domains) {
+		if (!ConfMan.hasKey("music_driver", d))
+			continue;
+		const Common::String choice = ConfMan.get("music_driver", d);
+		if (choice != "null" && choice != "auto" && !(paulaOnly && choice == "camd"))
+			return;
+	}
 	ConfMan.set("music_driver", driver, Common::ConfigManager::kTransientDomain);
 	// SCI/DGDS get to the Amiga/Mac sample drivers via the AdLib device, and
 	// that one only shows up with an OPL emulator selected (null hides it).

@@ -25,6 +25,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `backends/module.mk`
   - `base/version.cpp`
 - core:
+  - `backends/events/default/default-events.cpp`
   - `base/plugins.cpp`
   - `common/compression/unarj.cpp`
   - `common/debug.cpp`
@@ -78,7 +79,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `graphics/scaler/thumbnail_intern.cpp`
   - `graphics/surface.cpp`
 
-The modifications in the code are marked by "AmigaOS 3 AGA port" comments and, in most cases, enclosed in `#ifdef AMIGAAGA`.
+Most modifications are enclosed in `#ifdef AMIGAAGA` or carry an "AmigaOS 3 AGA port" comment; the others are small unconditional changes. The patch file shows every changed line.
 
 New files, added to the ScummVM tree (in `src/`):
 - the AmigaOS 3 AGA backend, in the folders:

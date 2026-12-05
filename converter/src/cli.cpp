@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
 				"--standalone also creates <name>-standalone.lha, the game with ScummVM included.\n"
 				"--audio-22050 converts music and speech at 22050 Hz instead of 11025 (68030 or better).\n"
 				"--camd plays the music on a General MIDI device through CAMD, --camd-mt32 on a Roland MT-32\n"
-				"(the Play icon gets MUSIC_DRIVER=camd; the Amiga needs camd.library and a MIDI interface).\n", argv[0], argv[0]);
+				"(tool types MUSIC_DRIVER and NATIVE_MT32 on the Play icon; the Amiga needs camd.library and a MIDI interface).\n", argv[0], argv[0]);
 		return 2;
 	}
 	opt.input = pos[0];

@@ -161,8 +161,9 @@ as you bought or downloaded it. The program:
   it off for a 68020. The game's "Play" icon gets the tool type
   OUTPUT_RATE=22050 and ScummVM uses that rate for that game only;
 - "MIDI device through CAMD" (off by default): the game's music goes
-  to a MIDI device, see MUSIC below. The "Play" icon gets the tool type
-  MUSIC_DRIVER=camd, and NATIVE_MT32=true if you tick the MT-32 box;
+  to a MIDI device, see MUSIC below. The "Play" icon gets the tool types
+  MUSIC_DRIVER=camd and NATIVE_MT32=false, or NATIVE_MT32=true if you
+  tick the MT-32 box;
 - refuses the games that cannot run, and says why.
 For Drascula with music: put the game's files and the audio/ folder from
 drascula-audio-2.0.zip in the same folder.
@@ -226,8 +227,8 @@ game's drawer on the Amiga; the .ogg files are no longer needed.
 MUSIC
 -----
 Emulating the AdLib FM chip is too heavy for a 68020 at 14 MHz: the
-AdLib/MIDI music of PC games is disabled. Instead, each engine uses the
-lightest device that can still play the game's music:
+AdLib/MIDI music of PC games is off by default. Instead, each engine
+uses the lightest device that can still play the game's music:
 - Amiga versions (Simon, Elvira, Future Wars, Operation Stealth, Nippon
   Safes, Flight of the Amazon Queen, Gobliiins, ITE, the Sierra and
   LucasArts games for Amiga, ...): their original Paula music;
@@ -238,7 +239,8 @@ lightest device that can still play the game's music:
   (iMuse) music of Full Throttle and The Dig.
 PC games with AdLib or MIDI music only (Beneath a Steel Sky, Lure, Flight
 of the Amazon Queen for PC, Sherlock Holmes, Ringworld, ...) are left
-without music, but keep their voices and effects.
+without music, but keep their voices and effects, unless you have a MIDI
+device (see "Real MIDI" below).
 
 This choice applies only if you have not set a music device in the
 game's options or in the global options. To turn it off, in scummvm.ini,
@@ -262,18 +264,21 @@ on where it suits you.
   in the Workbench Icons menu); the Converter writes them with "MIDI
   device through CAMD":
     MUSIC_DRIVER=camd
-    NATIVE_MT32=true    only for a real MT-32 or an mt32-pi in MT-32
-                        mode; leave it out for General MIDI (mt32-pi in
-                        GM mode, SC-55, ...)
-- For all games: in scummvm.ini, section [scummvm] (or in Options >
-  Audio and MIDI):
+    NATIVE_MT32=true    for a real MT-32 or an mt32-pi in MT-32 mode
+    NATIVE_MT32=false   for General MIDI (mt32-pi in GM mode, SC-55, ...)
+  Without NATIVE_MT32 the game follows native_mt32 in scummvm.ini.
+- For all games: in scummvm.ini, section [scummvm] (or in the Options:
+  Audio tab, preferred device "CAMD"; MT-32 tab, "True Roland MT-32"):
     music_driver=camd
     native_mt32=true    as above, false for General MIDI
 Games with MT-32 music (Sierra SCI, Monkey Island 2, Indiana Jones 4,
 Kyrandia, ...) sound best with native_mt32=true and an MT-32 or mt32-pi.
-Games without MIDI music (the Amiga versions, Full Throttle, The Dig)
-are not affected. If camd.library is missing, ScummVM stops with "Could
-not open 'camd.library'".
+The Amiga versions keep their Paula music, and games with digital music
+only (Full Throttle, The Dig) are not affected. Old PC games that only
+have PC speaker or PCjr music (Maniac Mansion, Zak McKracken, ...) play
+that. If camd.library is missing, ScummVM stops with "Could not open
+'camd.library'". If the name in MUSIC_DRIVER is not a device ScummVM
+knows, the tool type is ignored.
 
 
 KEYS

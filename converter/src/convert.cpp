@@ -518,9 +518,10 @@ Result convertGame(const Options &opt, const Reporter &rep) {
 	if (opt.audioRate != 11025)
 		playToolTypes.push_back(format("OUTPUT_RATE=%d", opt.audioRate));
 	if (opt.camd || opt.camdMT32) {
+		// both, so that the game does not follow what scummvm.ini says for
+		// another MIDI device
 		playToolTypes.push_back("MUSIC_DRIVER=camd");
-		if (opt.camdMT32)
-			playToolTypes.push_back("NATIVE_MT32=true");
+		playToolTypes.push_back(opt.camdMT32 ? "NATIVE_MT32=true" : "NATIVE_MT32=false");
 	}
 	if (opt.makeLha) {
 		rep.step(base, "Creating the LHA archive");

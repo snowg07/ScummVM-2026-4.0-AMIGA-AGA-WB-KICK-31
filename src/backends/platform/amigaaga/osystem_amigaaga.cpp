@@ -123,6 +123,11 @@ void closeLibraries() {
 }
 
 void showRequester(const char *title, const char *message) {
+	// an error before the libraries are open, or after they were closed for
+	// it: Intuition just for the requester
+	const bool ownIntuition = !IntuitionBase;
+	if (ownIntuition)
+		IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 36);
 	if (!IntuitionBase)
 		return;
 
@@ -142,6 +147,11 @@ void showRequester(const char *title, const char *message) {
 	}
 
 	EasyRequest(window, &es, nullptr, (ULONG)message);
+
+	if (ownIntuition) {
+		CloseLibrary((struct Library *)IntuitionBase);
+		IntuitionBase = nullptr;
+	}
 }
 
 } // End of anonymous namespace
@@ -438,9 +448,9 @@ void OSystem_AmigaAGA::logMessage(LogMessageType::Type type, const char *message
 }
 
 void OSystem_AmigaAGA::messageBox(LogMessageType::Type type, const char *message) {
-	// error() calls fatalError() next, which shows the message once the
-	// screen is closed. On the double-buffered game screen a requester is
-	// never seen and ScummVM looks frozen.
+	// error() calls fatalError() next, which closes the game screen and
+	// shows the message on the Workbench. A requester opened here would wait
+	// for its answer with the game screen still up.
 	if (type == LogMessageType::kError)
 		return;
 	showRequester("ScummVM", message);
@@ -499,6 +509,17 @@ void OSystem_AmigaAGA::update() {
 		((AmigaAGAMixerManager *)_mixerManager)->update();
 
 	_inUpdate = false;
+}
+
+// pr_WindowPtr as it was at start: error() and quit() leave through exit(),
+// and from a Shell the process is the Shell's own
+static struct Process *s_windowPtrProcess = nullptr;
+static APTR s_oldWindowPtr = nullptr;
+
+static void restoreWindowPtrAtExit() {
+	if (s_windowPtrProcess)
+		s_windowPtrProcess->pr_WindowPtr = s_oldWindowPtr;
+	s_windowPtrProcess = nullptr;
 }
 
 static void removeMathFixAtExit() {
@@ -647,7 +668,9 @@ int main(int argc, char *argv[]) {
 	// no "Please insert volume" requesters, they'd open on the WB screen
 	// behind ours and hang the game
 	struct Process *self = (struct Process *)FindTask(nullptr);
-	APTR oldWindowPtr = self->pr_WindowPtr;
+	s_oldWindowPtr = self->pr_WindowPtr;
+	s_windowPtrProcess = self;
+	atexit(restoreWindowPtrAtExit);
 	self->pr_WindowPtr = (APTR)-1;
 
 	g_system = new OSystem_AmigaAGA();
@@ -657,6 +680,6 @@ int main(int argc, char *argv[]) {
 	g_system->destroy();
 	g_system = nullptr;
 
-	self->pr_WindowPtr = oldWindowPtr;
+	restoreWindowPtrAtExit();
 	return res;
 }

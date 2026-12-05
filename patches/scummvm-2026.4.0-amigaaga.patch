@@ -111,8 +111,28 @@ index 581c2d95..70cdab19 100644
  		if (volL != 0) {
  			if (volL != Audio::Mixer::kMaxMixerVolume)
  				outL = (inL * (int)volL_val) / Audio::Mixer::kMaxMixerVolume;
+diff --git a/backends/events/default/default-events.cpp b/backends/events/default/default-events.cpp
+index 1179c478..bac4f6fd 100644
+--- a/backends/events/default/default-events.cpp
++++ b/backends/events/default/default-events.cpp
+@@ -391,10 +391,15 @@ Common::Keymap *DefaultEventManager::getGlobalKeymap() {
+ 		globalKeymap->addAction(act);
+ 	}
+ 
++#ifndef AMIGAAGA
++	// AmigaOS 3 AGA port: no key for the debugger. Its text console waits
++	// for input on the Shell, behind the game screen (and there is no Shell
++	// from Workbench): the game would just look frozen.
+ 	act = new Action("DEBUGGER", _("Open Debugger"));
+ 	act->addDefaultInputMapping("C+A+d");
+ 	act->setEvent(EVENT_DEBUGGER);
+ 	globalKeymap->addAction(act);
++#endif
+ 
+ 	_virtualMouse->addActionsToKeymap(globalKeymap);
+ 
 diff --git a/backends/midi/camd.cpp b/backends/midi/camd.cpp
-index b2cf4022..cb9520de 100644
+index b2cf4022..08c406c6 100644
 --- a/backends/midi/camd.cpp
 +++ b/backends/midi/camd.cpp
 @@ -24,7 +24,7 @@
@@ -124,7 +144,7 @@ index b2cf4022..cb9520de 100644
  
  #include "common/textconsole.h"
  #include "common/error.h"
-@@ -38,6 +38,12 @@
+@@ -38,6 +38,38 @@
  #include <proto/exec.h>
  #include <proto/dos.h>
  
@@ -132,12 +152,38 @@ index b2cf4022..cb9520de 100644
 +// AmigaOS 3 AGA port: the inline calls of the NDK go through the global
 +// CamdBase, kept equal to _CamdBase while the driver is open
 +struct Library *CamdBase = NULL;
++
++// error() and running out of memory leave through exit() with the driver
++// still open, and AmigaOS gives back no MIDI node, link or library by
++// itself: what is open is noted here and closed by an exit handler, after
++// an All Notes Off on every channel
++static struct MidiNode *s_exitNode = NULL;
++static struct MidiLink *s_exitLink = NULL;
++
++static void camdAtExit() {
++	if (!CamdBase)
++		return;
++	if (s_exitLink) {
++		for (ULONG channel = 0; channel < 16; channel++)
++			PutMidi(s_exitLink, ((0xB0 | channel) << 24) | (0x7B << 16));
++	}
++	if (s_exitNode)
++		FlushMidi(s_exitNode);
++	if (s_exitLink)
++		RemoveMidiLink(s_exitLink);
++	if (s_exitNode)
++		DeleteMidi(s_exitNode);
++	s_exitLink = NULL;
++	s_exitNode = NULL;
++	CloseLibrary(CamdBase);
++	CamdBase = NULL;
++}
 +#endif
 +
  /*
   * CAMD sequencer driver
   * Mostly cut'n'pasted from FreeSCI by Christoph Reichenbach
-@@ -70,7 +76,7 @@ MidiDriver_CAMD::MidiDriver_CAMD()
+@@ -70,7 +102,7 @@ MidiDriver_CAMD::MidiDriver_CAMD()
  #if defined(__amigaos4__)
  	: _isOpen(false), _CamdBase(NULL), _ICamd(NULL), _midi_link(NULL) {
  #else
@@ -146,7 +192,7 @@ index b2cf4022..cb9520de 100644
  #endif
  }
  
-@@ -82,6 +88,9 @@ int MidiDriver_CAMD::open() {
+@@ -82,6 +114,9 @@ int MidiDriver_CAMD::open() {
  	_CamdBase = IExec->OpenLibrary("camd.library", 36L);
  #else
  	_CamdBase = OpenLibrary("camd.library", 36L);
@@ -156,7 +202,54 @@ index b2cf4022..cb9520de 100644
  #endif
  	if (!_CamdBase) {
  		error("Could not open 'camd.library'");
-@@ -235,7 +244,9 @@ void MidiDriver_CAMD::closeAll() {
+@@ -107,6 +142,14 @@ int MidiDriver_CAMD::open() {
+ 		error("Could not create CAMD MIDI node");
+ 		return -1;
+ 	}
++#if defined(AMIGAAGA)
++	static bool exitHandler = false;
++	if (!exitHandler) {
++		exitHandler = true;
++		atexit(camdAtExit);
++	}
++	s_exitNode = _midi_node;
++#endif
+ 
+ 	char *devicename = getDevice();
+ 	if (!devicename) {
+@@ -127,6 +170,9 @@ int MidiDriver_CAMD::open() {
+ 		return MERR_CANNOT_CONNECT;
+ 	}
+ 
++#if defined(AMIGAAGA)
++	s_exitLink = _midi_link;
++#endif
+ 	_isOpen = true;
+ 	return 0;
+ }
+@@ -209,10 +255,20 @@ char *MidiDriver_CAMD::getDevice() {
+ 		// If the user has a preference outport set, use this instead
+ #if defined(__amigaos4__)
+ 		if(IDOS->GetVar("DefMidiOut", _outport, 128, 0))
++			retname = _outport;
++#elif defined(AMIGAAGA)
++		// AmigaOS 3 AGA port: GetVar() gives -1 when the variable is not
++		// there. Taken as "set", that made a port name out of whatever was
++		// in _outport when no output port had been found either.
++		char preferred[sizeof(_outport)];
++		if (GetVar("DefMidiOut", preferred, sizeof(preferred), 0) > 0) {
++			Common::strlcpy(_outport, preferred, sizeof(_outport));
++			retname = _outport;
++		}
+ #else
+ 		if (GetVar("DefMidiOut", _outport, 128, 0))
+-#endif
+ 			retname = _outport;
++#endif
+ 
+ #if defined(__amigaos4__)
+ 		_ICamd->UnlockCAMD(key);
+@@ -235,7 +291,9 @@ void MidiDriver_CAMD::closeAll() {
  		_CamdBase = NULL;
  #else
  
@@ -167,12 +260,14 @@ index b2cf4022..cb9520de 100644
  		if (_midi_link) {
  			RemoveMidiLink(_midi_link);
  			_midi_link = NULL;
-@@ -247,6 +258,9 @@ void MidiDriver_CAMD::closeAll() {
+@@ -247,6 +305,11 @@ void MidiDriver_CAMD::closeAll() {
  
  		CloseLibrary(_CamdBase);
  		_CamdBase = NULL;
 +#if defined(AMIGAAGA)
 +		CamdBase = NULL;
++		s_exitNode = NULL;
++		s_exitLink = NULL;
 +#endif
  #endif
  	}

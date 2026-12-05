@@ -26,7 +26,8 @@ struct Options {
 	// 68030 or better (the Play icon then gets OUTPUT_RATE=22050)
 	int audioRate = 11025;
 	// music on a MIDI device through CAMD: the Play icon gets
-	// MUSIC_DRIVER=camd, and NATIVE_MT32=true if the device is an MT-32
+	// MUSIC_DRIVER=camd and NATIVE_MT32=true (the device is an MT-32) or
+	// NATIVE_MT32=false (General MIDI)
 	bool camd = false;
 	bool camdMT32 = false;
 	// ScummVM-AGA package zip, needed by the HDF and the standalone LHA
