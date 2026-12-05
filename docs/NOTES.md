@@ -19,6 +19,7 @@ Things found along the way that are not obvious from the code.
 - iMuse Digital mixes at 11025 Hz, the rate Paula plays at, also in the path Full Throttle and the Dig demo use. `dimuse_sample_rate=22050` goes back to the original rate.
 - codec37 (both demos) in assembly, and the SMUSH frame is only copied out of the codec buffer when something draws over it. Full Throttle demo: from about 3.8 to 5.4 decoded frames per second.
 - `isDebugChannelEnabled()` returns at once when no channel was ever enabled. SCUMM calls it on every variable access, about 4% of the time in v6 games.
+- SCUMM: `debugC()` for the opcodes and the variables is not called at all unless its channel is on or the debug level is 9 or more (looked up once per frame); the call and its arguments were about 12% of the time in The Black Hole. `executeOpcode()` skips the `isValid()` virtual call. `resetActorBgs()` and the redraw plan walk the usage bits of a strip instead of asking for every actor of the game (40 strips times 29 actors, about 6% of the time).
 - The first start of a game went from 105 s to under 4 s: no BDF font scaling in soft-float, dlmalloc, GUI theme loaded only when the menu is opened.
 
 ## Partial actor redraw (SCUMM v6, classic costumes)
@@ -28,6 +29,7 @@ Things found along the way that are not obvious from the code.
 - Shadow pixels (palette entry 13) are drawn as `shadowTable[pixel under it]`, and colour cycling changes the table in about a third of the frames. Each actor keeps the set of colours found under its shadow limbs; a table change counts only if it touches that set.
 - Text and boxes are written over actors with no usage bit: the dirty rows of the virtual screen tell where.
 - Two unchanged actors that swap places in the draw order make the frame a stock one.
+- The engine also asks for redraws that change nothing: an animation that steps to the same picture, and every frame for a costume cut by a side of the screen (`drawActorCostume()` sets `_needRedraw` again). The plan makes a dry run of such an actor and compares a signature of everything its limbs are drawn from (cel, place, scale, mirroring, columns skipped at the screen side, palette, shadow mode, clipping plane) with the signature of its last full draw. If they are equal the actor is an unchanged one. `_needRedraw` is given back at the end of the same frame: `o6_wait` reads it and it goes into saved games. Hiding an actor, and a frame with no actor in the room, break the chain, so an actor that comes back is always drawn.
 `amiga_actor_redraw=2` redraws the stock way on top of every frame and compares; it was run over the intro and over random walks in The Black Hole (about 100,000 frames, 45,000 of them on the final code, no difference).
 
 ## Costume decoding (SCUMM)

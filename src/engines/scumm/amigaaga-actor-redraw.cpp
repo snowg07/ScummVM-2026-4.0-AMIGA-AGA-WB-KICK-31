@@ -78,7 +78,8 @@ enum {
 	kStatStrips,			// strips redone
 	kStatDiffs,				// verify: frames that differ from the stock redraw
 	kStatLastTime,
-	kStatDropped			// plans dropped for a change of draw order
+	kStatDropped,			// plans dropped for a change of draw order
+	kStatSame				// redraws asked by the engine that would have changed nothing
 };
 
 static inline bool stripBit(const uint32 *strips, int i) {
@@ -232,6 +233,61 @@ void BaseCostumeRenderer::amigaNoteLimb(const Common::Rect &rect, int costume, u
 	}
 }
 
+// markAsDirty() of the classic costumes, for every limb of a full draw or of
+// a dry run: everything the pixels of the limb come from goes into
+// _amigaSignature. That is the cel, where it goes and how (the values
+// paintCelByleRLECommon() has just worked out), the palette, the shadow mode
+// and the clipping plane. Not in it: what is on the screen, the z-buffer and
+// the contents of the shadow table, which the redraw plan follows by itself.
+void BaseCostumeRenderer::amigaSignLimb(const Common::Rect &rect, const ByleRLEData &compData, int costume, uint32 offset, int numColors) {
+	if (_vm->amigaActorRedrawMode() == ScummEngine::kAmigaRedrawOff)
+		return;
+
+	uint32 s0 = _amigaSignature[0], s1 = _amigaSignature[1];
+#define SIGN(v) do { const uint32 value = (uint32)(v); s0 = s0 * 31 + value; s1 = s1 * 65599 + value; } while (0)
+	if (!_amigaPaletteSigned) {
+		uint32 p0 = 0, p1 = 0;
+		for (int i = 0; i < numColors; i++) {
+			p0 = p0 * 31 + _palette[i];
+			p1 = p1 * 65599 + _palette[i];
+		}
+		_amigaPaletteSignature[0] = p0;
+		_amigaPaletteSignature[1] = p1;
+		_amigaPaletteSigned = true;
+		// once per draw: one costume, one palette
+		SIGN(p0);
+		SIGN(p1);
+		SIGN(numColors);
+		SIGN(_shadowMode);
+		SIGN(_shadowTable != nullptr);
+		SIGN(_zbuf);
+	}
+	SIGN(costume);
+	SIGN(offset);
+	SIGN(_width);
+	SIGN(_height);
+	SIGN((_scaleX << 8) | _scaleY);
+	SIGN(_drawActorToRight);
+	SIGN(rect.left);
+	SIGN(rect.top);
+	SIGN(rect.right);
+	SIGN(rect.bottom);
+	SIGN(compData.x);
+	SIGN(compData.y);
+	SIGN(compData.scaleXIndex);
+	SIGN(compData.scaleYIndex);
+	// (the scale index of a limb cut by a side has the skipped columns in it)
+	SIGN(_amigaLinesToSkip);
+	SIGN(_amigaTrailingLinesToSkip);
+	SIGN(compData.boundsRect.left);
+	SIGN(compData.boundsRect.top);
+	SIGN(compData.boundsRect.right);
+	SIGN(compData.boundsRect.bottom);
+#undef SIGN
+	_amigaSignature[0] = s0;
+	_amigaSignature[1] = s1;
+}
+
 // Did the shadow table change, since it was last looked at for this actor,
 // for one of the colours in _amigaShadowSet?
 bool Actor::amigaShadowChanged() {
@@ -304,6 +360,11 @@ void Actor::amigaNoteFullDraw(BaseCostumeRenderer *bcr) {
 	}
 	_amigaDrawnXstart = (int16)xstart;
 	_amigaSeenFrame = _vm->_amigaFrame;
+	_amigaSignature[0] = bcr->_amigaSignature[0];
+	_amigaSignature[1] = bcr->_amigaSignature[1];
+	// drawActorCostume() has just set _needRedraw to that
+	_amigaPartlyHidden = _needRedraw;
+	_amigaOwedRedraw = false;
 
 	amigaNoteShadow(bcr, false);
 	bcr->amigaResetNotes();
@@ -360,8 +421,9 @@ void ScummEngine::amigaMarkRectAsDirty(int left, int right, int top, int bottom,
 }
 
 // Where would the costume be drawn now? Columns as for markRectAsDirty(),
-// false if nowhere.
-bool Actor::amigaDryRun(int &left, int &right) {
+// false if nowhere. signature: what BaseCostumeRenderer::_amigaSignature
+// would be after that draw.
+bool Actor::amigaDryRun(int &left, int &right, uint32 *signature) {
 	BaseCostumeRenderer *bcr = _vm->_costumeRenderer;
 	const uint16 boxscale = _boxscale;
 	const byte scalex = _scalex, scaley = _scaley;
@@ -380,6 +442,10 @@ bool Actor::amigaDryRun(int &left, int &right) {
 
 	left = bcr->_amigaHullLeft;
 	right = bcr->_amigaHullRight;
+	if (signature) {
+		signature[0] = bcr->_amigaSignature[0];
+		signature[1] = bcr->_amigaSignature[1];
+	}
 	bcr->amigaResetNotes();
 	return left <= right;
 }
@@ -424,6 +490,15 @@ bool ScummEngine::amigaPlanActorRedraw() {
 	if (amigaActorRedrawMode() == kAmigaRedrawOff)
 		return false;
 
+	// (amigaFinishActorRedraw() has done this, if processActors() got there)
+	for (int j = 1; j < _numActors; j++) {
+		Actor *a = _actors[j];
+		if (a->_amigaOwedRedraw) {
+			a->_amigaOwedRedraw = false;
+			a->_needRedraw = true;
+		}
+	}
+
 	const VirtScreen &vs = _virtscr[kMainVirtScreen];
 	const int numStrips = _gdi->_numStrips;
 	if (numStrips > 64 || (vs.xstart & 7) || !isLightOn())
@@ -450,12 +525,21 @@ bool ScummEngine::amigaPlanActorRedraw() {
 	}
 	for (int i = 0; i < numStrips; i++) {
 		const int strip = _screenStartStrip + i;
-		if (!testGfxAnyUsageBits(strip))
+		const uint32 *usage = &gfxUsageBits[3 * strip];
+		// one bit in all (an actor alone in the strip), or none: nothing
+		uint32 bits = usage[0];
+		if (!bits)
+			bits = usage[1];
+		else if (usage[1])
+			bits = 3;
+		if (!bits)
+			bits = usage[2];
+		else if (usage[2])
+			bits = 3;
+		if (!(bits & (bits - 1)))
 			continue;
-		for (int j = 1; j < _numActors; j++) {
-			if (testGfxUsageBit(strip, j) && testGfxOtherUsageBits(strip, j))
-				_actors[j]->_amigaStockRedraw = true;
-		}
+		for (int j = amigaNextActorInStrip(strip, 0); j; j = amigaNextActorInStrip(strip, j))
+			_actors[j]->_amigaStockRedraw = true;
 	}
 
 	// 2. Of those, the ones that would not come out the same get a full
@@ -463,9 +547,16 @@ bool ScummEngine::amigaPlanActorRedraw() {
 	//    only followed from one frame to the next: the first frame the stock
 	//    code redraws it, it is drawn in full here too, whatever happened to
 	//    it or over it while it was left alone.
+	//    The engine also asks for a redraw when nothing can be seen of it:
+	//    an animation that steps to the same picture, and every frame for a
+	//    costume cut by a side of the screen (drawActorCostume()). There a
+	//    dry run tells whether the limbs would be the same ones in the same
+	//    places; if so the actor is an unchanged one, and one the stock code
+	//    redraws.
 	for (int j = 1; j < _numActors; j++) {
 		Actor *a = _actors[j];
-		if (a->_amigaStockRedraw && !a->_needRedraw) {
+		if (a->_amigaStockRedraw || a->_needRedraw) {
+			const bool asked = a->_needRedraw;
 			bool same = a->_costume && a->isInCurrentRoom() && !a->_drawToBackBuf && a->_top != 0x7fffffff &&
 				a->_amigaSeenFrame + 1 == _amigaFrame;
 			// A new shadow table: did it change for the colours under the
@@ -485,10 +576,30 @@ bool ScummEngine::amigaPlanActorRedraw() {
 				// (a limb scaled down to one column is not drawn in column 0)
 				same = a->_amigaHullLeft <= a->_amigaHullRight && a->_amigaHullLeft > left && a->_amigaHullRight < right;
 			}
+			// (with _needBgReset the background comes back under it first)
+			if (same && asked && a->_needBgReset)
+				same = false;
+			if (same && asked) {
+				int left, right;
+				uint32 signature[2];
+				a->amigaDryRun(left, right, signature);
+				a->_amigaDryFrame = _amigaFrame;
+				a->_amigaDryLeft = (int16)CLIP<int>(left, -0x8000, 0x7fff);
+				a->_amigaDryRight = (int16)CLIP<int>(right, -0x8000, 0x7fff);
+				same = signature[0] == a->_amigaSignature[0] && signature[1] == a->_amigaSignature[1];
+			}
 			if (same) {
 				a->_amigaSeenFrame = _amigaFrame;
 				// the stock redraw would leave these behind
 				a->amigaSetupScale();
+				if (asked) {
+					// the stock code draws it, and asks again if it is cut:
+					// amigaFinishActorRedraw() does that part
+					a->_needRedraw = false;
+					a->_amigaOwedRedraw = a->_amigaPartlyHidden;
+					a->_amigaStockRedraw = true;
+					_amigaRedrawStats[kStatSame]++;
+				}
 			} else {
 				a->_needRedraw = true;
 			}
@@ -519,10 +630,8 @@ bool ScummEngine::amigaPlanActorRedraw() {
 			writtenBottom = MAX<int>(writtenBottom, vs.bdirty[i + scrolled]);
 		}
 		const bool written = writtenBottom > writtenTop;
-		for (int j = 1; j < _numActors; j++) {
+		for (int j = amigaNextActorInStrip(strip, 0); j; j = amigaNextActorInStrip(strip, j)) {
 			const Actor *a = _actors[j];
-			if (!testGfxUsageBit(strip, j))
-				continue;
 			// the stock test of resetActorBgs()
 			if ((a->_top != 0x7fffffff && a->_needRedraw) || a->_needBgReset) {
 				_amigaRedrawStrip[i] = 1;
@@ -537,7 +646,18 @@ bool ScummEngine::amigaPlanActorRedraw() {
 	for (int j = 1; j < _numActors; j++) {
 		Actor *a = _actors[j];
 		int left, right;
-		if (a->_needRedraw && a->_costume && a->isInCurrentRoom() && a->amigaDryRun(left, right)) {
+		if (!a->_needRedraw || !a->_costume || !a->isInCurrentRoom())
+			continue;
+		// (step 2 may have done it already)
+		bool drawn;
+		if (a->_amigaDryFrame == _amigaFrame) {
+			left = a->_amigaDryLeft;
+			right = a->_amigaDryRight;
+			drawn = left <= right;
+		} else {
+			drawn = a->amigaDryRun(left, right);
+		}
+		if (drawn) {
 			// markRectAsDirty() arithmetic, screen strips
 			int first = left / 8, last = right / 8;
 			if (first < 0)
@@ -555,9 +675,9 @@ bool ScummEngine::amigaPlanActorRedraw() {
 			continue;
 		_amigaRedrawStats[kStatStrips]++;
 		const int strip = _screenStartStrip + i;
-		for (int j = 1; j < _numActors; j++) {
+		for (int j = amigaNextActorInStrip(strip, 0); j; j = amigaNextActorInStrip(strip, j)) {
 			Actor *a = _actors[j];
-			if (a->_amigaStockRedraw && !a->_needRedraw && !a->_needBgReset && testGfxUsageBit(strip, j))
+			if (a->_amigaStockRedraw && !a->_needRedraw && !a->_needBgReset)
 				a->_amigaPartStrips[i >> 5] |= (uint32)1 << (i & 31);
 		}
 	}
@@ -585,6 +705,7 @@ void ScummEngine::amigaDropActorRedrawPlan() {
 		}
 		a->_amigaPartStrips[0] = a->_amigaPartStrips[1] = 0;
 		a->_needRedraw = true;
+		a->_amigaOwedRedraw = false;
 	}
 	_amigaRedrawPlan = false;
 }
@@ -712,18 +833,31 @@ void ScummEngine::amigaFinishActorRedraw() {
 		}
 	}
 
+	// What the stock draw of a costume cut by a side of the screen leaves
+	// behind (amigaPlanActorRedraw(), step 2), before a script or a save can
+	// look at it.
+	for (int j = 1; j < _numActors; j++) {
+		Actor *a = _actors[j];
+		if (a->_amigaOwedRedraw) {
+			a->_amigaOwedRedraw = false;
+			a->_needRedraw = true;
+		}
+	}
+
 	_amigaFrame++;
 
 	if ((_amigaRedrawStats[kStatFrames] % 100) == 0) {
 		const uint32 now = g_system->getMillis();
-		amigaAGATrace("actor redraw: 100 frames in %u ms, %u by strips (%u strips), %u full draws, %u partial (%u strips), %u dropped, %u differ",
+		amigaAGATrace("actor redraw: 100 frames in %u ms, %u by strips (%u strips), %u full draws, %u partial (%u strips), %u same, %u dropped, %u differ",
 					  (unsigned)(now - _amigaRedrawStats[kStatLastTime]), (unsigned)_amigaRedrawStats[kStatPlanned],
 					  (unsigned)_amigaRedrawStats[kStatStrips], (unsigned)_amigaRedrawStats[kStatFull],
 					  (unsigned)_amigaRedrawStats[kStatPartial], (unsigned)_amigaRedrawStats[kStatPartialStrips],
+					  (unsigned)_amigaRedrawStats[kStatSame],
 					  (unsigned)_amigaRedrawStats[kStatDropped], (unsigned)_amigaRedrawStats[kStatDiffs]);
 		_amigaRedrawStats[kStatLastTime] = now;
 		_amigaRedrawStats[kStatPlanned] = _amigaRedrawStats[kStatStrips] = _amigaRedrawStats[kStatFull] = 0;
 		_amigaRedrawStats[kStatPartial] = _amigaRedrawStats[kStatPartialStrips] = _amigaRedrawStats[kStatDropped] = 0;
+		_amigaRedrawStats[kStatSame] = 0;
 	}
 }
 
