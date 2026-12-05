@@ -55,6 +55,10 @@ REQUIREMENTS
 - An Amiga with the AGA chipset: A1200, A4000 or CD32 with an expansion.
 - 68020 CPU or better (the 68EC020 of a stock A1200 is fine).
   No FPU is needed.
+  A 68030 or better is recommended. On a 68020 at 14 MHz the games
+  work, but the heavier ones (Day of the Tentacle, Sam & Max, The Black
+  Hole) play slower than intended, and a new room coming up or a
+  scrolling screen is jerky (see PERFORMANCE).
 - 8 MB of Fast RAM. The executables take 3.7 to 4.4 MB; with only the
   2 MB of Chip RAM of a stock A1200 there is not enough room.
 - Kickstart 3.1 or later and Workbench 3.x installed.
@@ -312,7 +316,9 @@ with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
 - Normal scenes: about 15-20 updates per second.
 - Scenes that redraw the whole screen on every frame: 3-4 frames per
   second (the chunky-to-planar conversion of 320x200 pixels takes about
-  100 ms on a 68020 at 14 MHz).
+  100 ms on a 68020 at 14 MHz). This is why a new room coming up and a
+  room that scrolls are jerky on a 68020; a 68030 or better is
+  recommended for smooth play.
 - Day of the Tentacle, Sam & Max and the fan games made with the same
   engine (The Black Hole): when several characters stand close together
   only the columns of the screen where something changed are drawn

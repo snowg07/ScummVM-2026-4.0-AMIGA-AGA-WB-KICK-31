@@ -161,8 +161,8 @@ std::string baseReadme(const std::string &version, int disks, const std::vector<
 		"to install after these ones (same Install-ScummVM program):\n" +
 		extra +
 		"\n"
-		"Requirements: AGA Amiga with a 68020 or better, 8 MB of Fast RAM,\n"
-		"Kickstart and Workbench 3.1 or later.\n"
+		"Requirements: AGA Amiga with a 68020 or better (a 68030 or better is\n"
+		"recommended), 8 MB of Fast RAM, Kickstart and Workbench 3.1 or later.\n"
 		"\n"
 		"From the Shell, without windows:\n"
 		"  ScummVM-AGA-1:Install-ScummVM DEST Work: ASSIGN\n"

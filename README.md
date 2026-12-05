@@ -33,7 +33,7 @@ Windows SmartScreen may warn about the Converter because it is new and not code-
 
 ## Requirements
 - AGA chipset (A1200, A4000, CD32 with expansion)
-- 68020 or better, no FPU needed
+- 68020 or better, no FPU needed. A 68030 or better is recommended: on a 68020 at 14 MHz the games work, but the heavier ones (Day of the Tentacle, Sam & Max, The Black Hole) play slower than intended, and a new room coming up or a scrolling screen is jerky
 - 8 MB of Fast RAM
 - Kickstart 3.1 and Workbench 3.x, with `mathieeedoubbas`, `mathieeedoubtrans` and `mathieeesingtrans` in `LIBS:`
 
