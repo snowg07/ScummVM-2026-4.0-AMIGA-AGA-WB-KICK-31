@@ -30,6 +30,10 @@ int main(int argc, char **argv) {
 			opt.makeStandalone = true;
 		else if (a == "--audio-22050")
 			opt.audioRate = 22050;
+		else if (a == "--camd")
+			opt.camd = true;
+		else if (a == "--camd-mt32")
+			opt.camd = opt.camdMT32 = true;
 		else if (a == "--detect")
 			opt.detectOnly = true;
 		else if (a == "--payload" && i + 1 < argc)
@@ -42,10 +46,12 @@ int main(int argc, char **argv) {
 	if (pos.size() != 2) {
 		fprintf(stderr,
 				"ScummVM-AGA Converter: prepares an adventure game for ScummVM on the Amiga 1200.\n"
-				"Usage: %s <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]\n"
+				"Usage: %s <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050] [--camd|--camd-mt32]\n"
 				"       %s <game.zip|folder> --detect   (only tells which game and which executable)\n"
 				"--standalone also creates <name>-standalone.lha, the game with ScummVM included.\n"
-				"--audio-22050 converts music and speech at 22050 Hz instead of 11025 (68030 or better).\n", argv[0], argv[0]);
+				"--audio-22050 converts music and speech at 22050 Hz instead of 11025 (68030 or better).\n"
+				"--camd plays the music on a General MIDI device through CAMD, --camd-mt32 on a Roland MT-32\n"
+				"(the Play icon gets MUSIC_DRIVER=camd; the Amiga needs camd.library and a MIDI interface).\n", argv[0], argv[0]);
 		return 2;
 	}
 	opt.input = pos[0];

@@ -15,6 +15,7 @@ Drop the ZIP with the game (data files, audio, everything) on the window and you
 - Copying keeps subfolders (`DATA/`, `VIDEO/`, ...), skips installers and the DOSBox/ScummVM of the digital editions, cuts names to 30 characters (the game drawer to 25, so its `.info` fits) and replaces characters AmigaDOS doesn't accept. DOS/Windows executables are kept only for engines that read them (TROLL.EXE, Cruise for a Corpse's `.OVL`, ...).
 - `.ogg`/`.mp3`/`.flac`/`.wav` tracks become 8-bit mono WAV at 11025 Hz, what Paula plays without decoding (stb_vorbis, dr_mp3, dr_flac, filtered resampling).
 - "Audio 22050 Hz" (`--audio-22050`, off by default) converts tracks and SCUMM speech at 22050 Hz instead, for a 68030 or better: clearer sound, twice the size. The "Play" icon then gets the tool type `OUTPUT_RATE=22050`, so ScummVM-AGA plays that game at 22050 Hz (needs ScummVM-AGA 2026.4.0-aga5 or later; older versions play it at 11025 Hz).
+- "MIDI device through CAMD" (`--camd`, or `--camd-mt32` for a Roland MT-32 or an mt32-pi in MT-32 mode; off by default) gives the "Play" icon the tool types `MUSIC_DRIVER=camd` and `NATIVE_MT32=true`: ScummVM-AGA then plays that game's music on a MIDI device through CAMD. The Amiga needs `camd.library` and a MIDI interface (ScummVM-AGA 2026.4.0-aga7 or later; older versions ignore the tool types).
 - ScummVM Tools audio for SCUMM (`monster.so3`, `.sog`, `.sof`) is turned back into the original uncompressed `MONSTER.SOU`.
 - Flight of the Amazon Queen CD with a compressed `queen.1c` (the freeware versions from scummvm.org) gets its speech rebuilt as on the CD, 8 bit 11840 Hz. The Italian version is 6745 clips, from 98 to 191 MB, in about 15 seconds.
 - Other ScummVM Tools audio (`.cmp`, `.vog`, Simon/Kyrandia/ITE/Tucker/Discworld tracks, compressed SCI `resource.aud`, ...) is skipped with a warning asking for the original files.
@@ -29,8 +30,8 @@ Windows SmartScreen may warn about the exe the first time, because it is new and
 
 Command line, Windows or Linux:
 ```
-ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]
-scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050]
+ScummVM-AGA-Converter.exe <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050] [--camd|--camd-mt32]
+scummvm-aga-conv             <game.zip|folder> <output folder> [--name NAME] [--no-lha] [--no-hdf] [--standalone] [--audio-22050] [--camd|--camd-mt32]
 scummvm-aga-conv             <game.zip|folder> --detect
 ```
 `--detect` only prints the engine, executable and folder of the game it found.

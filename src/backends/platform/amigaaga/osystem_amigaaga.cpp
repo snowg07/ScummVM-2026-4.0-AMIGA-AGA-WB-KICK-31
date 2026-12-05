@@ -438,6 +438,11 @@ void OSystem_AmigaAGA::logMessage(LogMessageType::Type type, const char *message
 }
 
 void OSystem_AmigaAGA::messageBox(LogMessageType::Type type, const char *message) {
+	// error() calls fatalError() next, which shows the message once the
+	// screen is closed. On the double-buffered game screen a requester is
+	// never seen and ScummVM looks frozen.
+	if (type == LogMessageType::kError)
+		return;
 	showRequester("ScummVM", message);
 }
 
@@ -516,25 +521,53 @@ static void amigaTerminate() {
 	exit(20);
 }
 
-// OUTPUT_RATE tool type of the project icon in 'arg', 0 if missing or
-// outside what Paula can play
-static int outputRateToolType(const struct WBArg *arg) {
-	int rate = 0;
+// What the tool types of a project icon ask for
+struct IconOptions {
+	int outputRate;			// OUTPUT_RATE=<Hz>, 0 if missing or outside what Paula can play
+	char musicDriver[16];	// MUSIC_DRIVER=<device id> ("camd", ...), empty if missing
+	int nativeMT32;			// NATIVE_MT32=true|false, -1 if missing
+};
+
+// Reads the tool types of the project icon in 'arg'
+static void iconToolTypes(const struct WBArg *arg, IconOptions &opt) {
+	opt.outputRate = 0;
+	opt.musicDriver[0] = 0;
+	opt.nativeMT32 = -1;
 	s_iconBase = OpenLibrary("icon.library", 36);
 	if (!s_iconBase)
-		return 0;
+		return;
 	BPTR old = CurrentDir(arg->wa_Lock);
 	struct DiskObject *dobj = GetDiskObject((STRPTR)arg->wa_Name);
 	CurrentDir(old);
 	if (dobj) {
-		const char *value = (const char *)FindToolType((CONST_STRPTR *)(void *)dobj->do_ToolTypes, (CONST_STRPTR)"OUTPUT_RATE");
+		CONST_STRPTR *toolTypes = (CONST_STRPTR *)(void *)dobj->do_ToolTypes;
+		const char *value = (const char *)FindToolType(toolTypes, (CONST_STRPTR)"OUTPUT_RATE");
+		if (value) {
+			const int rate = atoi(value);
+			if (rate >= 4000 && rate <= 28000)
+				opt.outputRate = rate;
+		}
+		// a device id as in music_driver=: letters, digits, '_' and '-'
+		value = (const char *)FindToolType(toolTypes, (CONST_STRPTR)"MUSIC_DRIVER");
+		if (value && value[0] && strlen(value) < sizeof(opt.musicDriver)) {
+			size_t i = 0;
+			for (; value[i]; i++) {
+				const char c = value[i];
+				if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+					break;
+				opt.musicDriver[i] = (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c;
+			}
+			opt.musicDriver[value[i] ? 0 : i] = 0;
+		}
+		// just NATIVE_MT32 means true
+		value = (const char *)FindToolType(toolTypes, (CONST_STRPTR)"NATIVE_MT32");
 		if (value)
-			rate = atoi(value);
+			opt.nativeMT32 = !(MatchToolValue((CONST_STRPTR)value, (CONST_STRPTR)"false") || MatchToolValue((CONST_STRPTR)value, (CONST_STRPTR)"no") ||
+							   MatchToolValue((CONST_STRPTR)value, (CONST_STRPTR)"off") || MatchToolValue((CONST_STRPTR)value, (CONST_STRPTR)"0"));
 		FreeDiskObject(dobj);
 	}
 	CloseLibrary(s_iconBase);
 	s_iconBase = nullptr;
-	return (rate >= 4000 && rate <= 28000) ? rate : 0;
 }
 
 int main(int argc, char *argv[]) {
@@ -553,7 +586,9 @@ int main(int argc, char *argv[]) {
 	static char autoDetect[] = "--auto-detect";
 	static char wbPathArg[600];
 	static char outputRateArg[32];
-	static char *wbArgv[] = { progName, nullptr, nullptr, nullptr, nullptr };
+	static char musicDriverArg[40];
+	static char nativeMT32Arg[] = "--native-mt32", noNativeMT32Arg[] = "--no-native-mt32";
+	static char *wbArgv[] = { progName, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 	if (argc == 0) {
 		const struct WBStartup *wbStartup = (const struct WBStartup *)argv;
 		argc = 1;
@@ -582,12 +617,25 @@ int main(int argc, char *argv[]) {
 				wbArgv[1] = wbPathArg;
 				wbArgv[2] = autoDetect;
 				argc = 3;
-				// OUTPUT_RATE=22050 on the Play icon: the converter writes it
-				// when the game's audio was converted at 22050 Hz
-				const int rate = dirLock ? 0 : outputRateToolType(arg);
-				if (rate) {
-					snprintf(outputRateArg, sizeof(outputRateArg), "--output-rate=%d", rate);
-					wbArgv[argc++] = outputRateArg;
+				// Tool types of the Play icon. OUTPUT_RATE=22050: the
+				// converter writes it when the game's audio was converted at
+				// 22050 Hz. MUSIC_DRIVER=camd (and NATIVE_MT32=true for an
+				// MT-32): music on a MIDI device for this game, whatever
+				// scummvm.ini says; as command line options they also come
+				// before the per-engine music defaults.
+				if (!dirLock) {
+					IconOptions icon;
+					iconToolTypes(arg, icon);
+					if (icon.outputRate) {
+						snprintf(outputRateArg, sizeof(outputRateArg), "--output-rate=%d", icon.outputRate);
+						wbArgv[argc++] = outputRateArg;
+					}
+					if (icon.musicDriver[0]) {
+						snprintf(musicDriverArg, sizeof(musicDriverArg), "--music-driver=%s", icon.musicDriver);
+						wbArgv[argc++] = musicDriverArg;
+					}
+					if (icon.nativeMT32 >= 0)
+						wbArgv[argc++] = icon.nativeMT32 ? nativeMT32Arg : noNativeMT32Arg;
 				}
 			}
 			if (dirLock)

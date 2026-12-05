@@ -160,6 +160,9 @@ as you bought or downloaded it. The program:
   instead of 11025, clearer but heavier, for a 68030 or better. Leave
   it off for a 68020. The game's "Play" icon gets the tool type
   OUTPUT_RATE=22050 and ScummVM uses that rate for that game only;
+- "MIDI device through CAMD" (off by default): the game's music goes
+  to a MIDI device, see MUSIC below. The "Play" icon gets the tool type
+  MUSIC_DRIVER=camd, and NATIVE_MT32=true if you tick the MT-32 box;
 - refuses the games that cannot run, and says why.
 For Drascula with music: put the game's files and the audio/ folder from
 drascula-audio-2.0.zip in the same folder.
@@ -243,6 +246,34 @@ section [scummvm]:
   amiga_music_defaults=false
 With a 68030/040/060 you can try setting "adlib" as the music device in
 the options.
+
+Real MIDI (CAMD): with a MIDI interface and a Roland MT-32, an mt32-pi, a
+Sound Canvas or another General MIDI module, ScummVM can send the music
+of the PC games to it through CAMD. It costs almost no CPU time. You need
+camd.library in LIBS: and the CAMD driver of your MIDI interface in
+DEVS:Midi/ (neither is part of this package). ScummVM uses the first CAMD
+output port whose name contains "out" (for example "out.0"); to choose
+another one:
+  SetEnv DefMidiOut <port name>      (copy ENV:DefMidiOut to ENVARC: to
+                                      keep it)
+It is the same ScummVM, there is no separate CAMD version: you turn it
+on where it suits you.
+- For one game: add these tool types to its "Play" icon (Information...
+  in the Workbench Icons menu); the Converter writes them with "MIDI
+  device through CAMD":
+    MUSIC_DRIVER=camd
+    NATIVE_MT32=true    only for a real MT-32 or an mt32-pi in MT-32
+                        mode; leave it out for General MIDI (mt32-pi in
+                        GM mode, SC-55, ...)
+- For all games: in scummvm.ini, section [scummvm] (or in Options >
+  Audio and MIDI):
+    music_driver=camd
+    native_mt32=true    as above, false for General MIDI
+Games with MT-32 music (Sierra SCI, Monkey Island 2, Indiana Jones 4,
+Kyrandia, ...) sound best with native_mt32=true and an MT-32 or mt32-pi.
+Games without MIDI music (the Amiga versions, Full Throttle, The Dig)
+are not affected. If camd.library is missing, ScummVM stops with "Could
+not open 'camd.library'".
 
 
 KEYS

@@ -66,6 +66,10 @@ The 550000 byte limit is a problem only for a game that needs more than that at 
 ## Audio
 Paula is refilled by a separate process ("ScummVM audio", priority 5) waiting on the `audio.device` reply. Before, refills only happened when the main loop called `update()`, and heavy scenes (up to 470 ms between calls) ran the buffers dry. Buffers are 2048 samples. `amiga_audio_task=false` goes back to polling.
 
+MIDI out: ScummVM's CAMD driver (`backends/midi/camd.cpp`, written for AmigaOS 4 and MorphOS) is built for AmigaOS 3 too. The NDK inlines call through a global `CamdBase`, which the driver keeps equal to its own `_CamdBase` while it is open; `closeAll()` no longer flushes a node that `CreateMidi()` never made. It is linked into all nine executables (about 2 KB) and only opens `camd.library` when `music_driver=camd` is chosen. From Workbench the Play icon's tool types `MUSIC_DRIVER` and `NATIVE_MT32` become `--music-driver=` and `--native-mt32`/`--no-native-mt32`: command line options live in the transient domain, so they win over scummvm.ini and over the per-engine music defaults (`amigaaga-gamedefaults.cpp` leaves a user's choice alone).
+
+`error()`: `Engine` does not install ScummVM's error handler, the one that starts the text debugger. Its console waits for input on the Shell (there is none from Workbench) behind the game screen, so the game looked frozen. `messageBox()` shows nothing for errors either: `fatalError()` comes next, closes the screen and shows the requester there.
+
 ## Workbench start
 libnix passes `argc == 0` and the WBStartup message. `main()` builds a fake argv: with a project icon whose default tool is ScummVM (the Converter's "Play" icon) or a drawer shift-clicked together with ScummVM, it becomes `--path=<drawer> --auto-detect`. A relative default tool such as `ScummVM/ScummVM-Misc` is resolved from the project's drawer by Workbench 3.1, which is what the standalone LHA relies on.
 

@@ -17,7 +17,7 @@ The same terms apply to:
 - the Install-ScummVM program;
 - the Converter for Windows and Linux. The Converter includes the ScummVM-AGA executables and copies them onto the HDF disks it creates.
 
-## Modifications to ScummVM 2026.4.0 (November 2026)
+## Modifications to ScummVM 2026.4.0 (November and December 2026)
 The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0-amigaaga.patch`. They concern:
 - configuration and build:
   - `configure`
@@ -25,8 +25,10 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `backends/module.mk`
   - `base/version.cpp`
 - core:
+  - `base/plugins.cpp`
   - `common/compression/unarj.cpp`
   - `common/debug.cpp`
+  - `common/endian.h`
   - `common/hashmap.cpp`
   - `common/keyboard.h`
   - `common/path.cpp`
@@ -35,6 +37,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `audio/mods/paula.cpp`
   - `audio/mods/paula.h`
   - `audio/rate.cpp`
+  - `backends/midi/camd.cpp`
 - engines:
   - `engines/access/access.cpp`
   - `engines/agi/sound_pcjr.h`
@@ -43,13 +46,22 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `engines/dgds/decompress.h`
   - `engines/lure/sound.cpp`
 - SCUMM engine:
+  - `engines/scumm/actor.cpp`
+  - `engines/scumm/actor.h`
   - `engines/scumm/base-costume-optimised.cpp`
+  - `engines/scumm/base-costume.h`
+  - `engines/scumm/costume.cpp`
   - `engines/scumm/dialogs.cpp`
   - `engines/scumm/dialogs.h`
+  - `engines/scumm/gfx.cpp`
   - `engines/scumm/gfx_gui.cpp`
   - `engines/scumm/module.mk`
+  - `engines/scumm/resource.cpp`
   - `engines/scumm/saveload.cpp`
+  - `engines/scumm/script.cpp`
+  - `engines/scumm/script_v6.cpp`
   - `engines/scumm/scumm.cpp`
+  - `engines/scumm/scumm.h`
   - `engines/scumm/imuse_digi/dimuse_defs.h`
   - `engines/scumm/imuse_digi/dimuse_dispatch.cpp`
   - `engines/scumm/imuse_digi/dimuse_engine.cpp`
@@ -64,6 +76,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `engines/scumm/smush/smush_player.h`
 - graphics:
   - `graphics/scaler/thumbnail_intern.cpp`
+  - `graphics/surface.cpp`
 
 The modifications in the code are marked by "AmigaOS 3 AGA port" comments and, in most cases, enclosed in `#ifdef AMIGAAGA`.
 
@@ -75,7 +88,7 @@ New files, added to the ScummVM tree (in `src/`):
   - `backends/events/amigaaga/`
   - `backends/fs/amigaos3/`
 - `engines/scumm/smush/codec37m68k.S`, `engines/scumm/amigaaga-costume.S`,
-  `engines/scumm/amigaaga-costume-scaled.h`.
+  `engines/scumm/amigaaga-costume-scaled.h`, `engines/scumm/amigaaga-actor-redraw.cpp`.
 
 Programs written for this project:
 - the installer `installer/install.c`;
