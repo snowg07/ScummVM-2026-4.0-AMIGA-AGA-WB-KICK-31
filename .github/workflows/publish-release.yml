@@ -4,6 +4,8 @@ name: Publish release
 # files become a GitHub release, then the branch is deleted.
 #   release.conf      TAG=<tag>  TITLE=<title, default the tag>
 #                     TARGET=<commit for a new tag, default main>
+#                     MOVE_TAG=true  on an update, move the existing tag to
+#                     TARGET (the release and its files stay)
 #                     PRERELEASE=true  for a test build: marked pre-release,
 #                     not latest
 #                     DELETE_BRANCHES=<more branches to delete, space separated>
@@ -56,6 +58,11 @@ jobs:
             if [ ${#FILES[@]} -gt 0 ]; then gh release upload "$TAG" "${FILES[@]}" --repo "$REPO" --clobber; fi
             if [ -f release-notes.md ]; then gh release edit "$TAG" --repo "$REPO" --notes-file release-notes.md; fi
             if [ -n "$TITLE" ]; then gh release edit "$TAG" --repo "$REPO" --title "$TITLE"; fi
+            if [ "$(conf MOVE_TAG)" = true ]; then
+              SHA=$(gh api "repos/$REPO/commits/${TARGET:-main}" --jq .sha)
+              echo "Moving tag $TAG to $SHA"
+              gh api -X PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null
+            fi
           else
             echo "Creating release $TAG"
             NOTES=(--notes "")
