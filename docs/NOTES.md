@@ -88,7 +88,7 @@ ScummVM is built without exceptions, but libstdc++'s `operator new` still throws
 ## Release files
 The base floppies leave out `NEWS.md` (ScummVM's own release notes, 190 KB): with it the archive is 30 KB over five floppies. It is in the LHA package.
 
-`tools/opcheck.py` reports two false positives it cannot tell from code: in `ScummVM-90s` two words inside the text table of `Sherlock::Tattoo::TattooFixedText`, and in `ScummVM-Sierra` one address in a table of pointers. Both are data. The one in `ScummVM-Sierra` is an address that happens to look like an FPU opcode, so the place changes from build to build: `0010 f202` in the patch table of `Sci::ScriptPatcher::processScript` in one, `0015 f25e` in the three pointers stored after `Sci::MidiPlayer_Midi::open` in the next.
+`tools/opcheck.py` reports one false positive it cannot tell from code: in `ScummVM-90s` two words inside the text table of `Sherlock::Tattoo::TattooFixedText`. A table of pointers after a function used to give more of them, in a different executable at each build: a pointer to something at `xxf2xx` has `f2xx` as its second word, which reads as an FPU opcode (`0015 f25e` after `Sci::MidiPlayer_Midi::open`, `001f f24c` after `Graphics::FontManager::removeFontName`). The script now reads the relocations (`objdump -r`) and takes a word inside a relocated long as data.
 
 ## FS-UAE
 With a host folder as hard disk, FS-UAE sometimes loses the completion of a DOS packet under heavy host load and the emulated program stalls for seconds (or for good). It has nothing to do with ScummVM. Use HDF images for long tests.

@@ -96,7 +96,21 @@ def main():
     def long_at(q):
         return int.from_bytes(codebytes[q:q + 4], "big") if 0 <= q and q + 4 <= len(codebytes) else -1
 
+    # longs the loader relocates: addresses, never opcodes.  One that ends
+    # in f2xx (a pointer to something at xxf2xx) reads as an FPU opcode
+    relocs = set()
+    section = None
+    for line in subprocess.run([args.objdump, "-r", args.exe], capture_output=True, text=True, check=True).stdout.splitlines():
+        if line.startswith("RELOCATION RECORDS FOR"):
+            section = line.split("[")[-1].rstrip("]:")
+        elif section == ".text":
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] == "RELOC32":
+                relocs.add(int(parts[0], 16))
+
     def in_address_table(addr):
+        if addr - 2 in relocs:
+            return True
         # long at addr-2 points into the code and is a function start with
         # 2+ more function starts within 96 bytes, or shows up 2+ more times
         # there.  Struct tables with function pointers, e.g.
