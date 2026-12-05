@@ -79,7 +79,8 @@ enum {
 	kStatDiffs,				// verify: frames that differ from the stock redraw
 	kStatLastTime,
 	kStatDropped,			// plans dropped for a change of draw order
-	kStatSame				// redraws asked by the engine that would have changed nothing
+	kStatSame,				// redraws asked by the engine that would have changed nothing
+	kStatSkipped			// frames that were not drawn (frame skip), not counted in kStatFrames
 };
 
 static inline bool stripBit(const uint32 *strips, int i) {
@@ -132,6 +133,152 @@ void ScummEngine::amigaInitActorRedraw() {
 	_amigaRedrawMode = kAmigaRedrawOff;
 #endif
 	amigaAGATrace("actor redraw: mode %d", _amigaRedrawMode);
+
+	ConfMan.registerDefault("amiga_frame_skip", 1);
+	_amigaSkipMax = CLIP<int>(ConfMan.getInt("amiga_frame_skip"), -3, 3);
+	if (_game.version != 6 || _game.heversion != 0 || (_game.features & GF_NEW_COSTUMES))
+		_amigaSkipMax = 0;
+	amigaAGATrace("frame skip: %d", _amigaSkipMax);
+}
+
+/*
+ * Frame skip (SCUMM v6, classic costumes).
+ *
+ * A SCUMM game counts its time in frames: a machine that needs twice the
+ * time the game gives to a frame plays it at half speed, walks, animations
+ * and script delays alike. When that happens some frames are not drawn. Such
+ * a frame is a whole one for the game: input, scripts, walking, camera,
+ * animations, sound, the object and background changes in the virtual
+ * screen. What it leaves out is the redraw of the actors, the blast objects
+ * and the copy to the screen, about half of the time of a frame on a 68020.
+ * The next frame that is drawn finds every request where the engine left it
+ * (_needRedraw, _needBgReset, the usage bits, the dirty rows of the virtual
+ * screens) and does them all at once, the way the engine does when a script
+ * asks for several things in one frame.
+ *
+ * Scripts can see _needRedraw (o6_wait waits for an animation with it), so
+ * a frame that is not drawn leaves it as a drawn one would have: off, or on
+ * for a costume cut by a side of the screen. The request is kept in
+ * Actor::_amigaSkippedRedraw. What they see one frame late: the actor usage
+ * bits, Actor::_top and _bottom and the actor pixels of the virtual screen
+ * (o6_getActorFromXY, o6_getPixel) are those of the picture on the screen.
+ *
+ * Frames that are always drawn: a full redraw, a screen effect, the screen
+ * faded out, the camera on the move, no room. Whatever copies the virtual
+ * screen outside the frame (a banner, the menu, a fade asked by a script)
+ * has the frame drawn first, see amigaFlushSkippedFrame().
+ *
+ * amiga_frame_skip in scummvm.ini: how many frames in a row may go undrawn
+ * (0 to 3, default 1). A negative number skips that many frames after every
+ * drawn one, whatever the speed of the machine (for tests).
+ */
+
+// Main loop, before the wait for the frame that starts.
+void ScummEngine::amigaFrameSkipTick(int delta) {
+	_amigaSkipWanted = false;
+	_amigaSkipCarry = 0;
+	if (_amigaRedrawMode < 0)
+		amigaInitActorRedraw();
+	const int maxRun = _amigaSkipMax;
+	if (!maxRun)
+		return;
+	if (maxRun < 0) {
+		_amigaSkipWanted = _amigaSkipRun < -maxRun;
+		return;
+	}
+
+	if (delta != _amigaSkipDelta) {
+		_amigaSkipDelta = delta;
+		// (rounded up: a frame that takes its time to the ms owes nothing)
+		_amigaSkipNominal = (int32)ceil(delta * 4 * (1000 / getTimerFrequency()));
+	}
+	const int32 nominal = _amigaSkipNominal;
+
+	// waitForTimer() starts a frame the given time after the one before, or
+	// at once when that time is over, and then what is over is lost: the
+	// game runs slow. Here it is counted as owed, two frames at most. Frames
+	// go undrawn while more than half a frame is owed, and a frame that ends
+	// early gives back what it can by a shorter wait. Seconds over are a
+	// pause, a dialog or the disk.
+	const int32 late = (int32)(_system->getMillis() - _lastWaitTime) - nominal;
+	if (late > 2000)
+		_amigaSkipDebt = 0;
+	else if (late > 0)
+		_amigaSkipDebt = MIN<int32>(_amigaSkipDebt + late, 2 * nominal);
+	_amigaSkipWanted = _amigaSkipDebt > nominal / 2 && _amigaSkipRun < maxRun;
+	if (late < 0) {
+		_amigaSkipCarry = MIN<int32>(_amigaSkipDebt, -late);
+		_amigaSkipDebt -= _amigaSkipCarry;
+	}
+
+	// Drawn, undrawn, drawn, undrawn: an animation that goes back and forth
+	// between two pictures would show one of them only. Every eighth run of
+	// undrawn frames starts a frame later.
+	if (_amigaSkipWanted && !_amigaSkipRun && ++_amigaSkipCycle >= 8) {
+		_amigaSkipCycle = 0;
+		_amigaSkipWanted = false;
+	}
+}
+
+bool ScummEngine::amigaFrameSkipAllowed() const {
+	return !_fullRedraw && !_doEffect && _screenEffectFlag && camera._cur.x == camera._last.x;
+}
+
+// In place of setActorRedrawFlags(), resetActorBgs() and the draws of
+// processActors().
+void ScummEngine::amigaSkipActors() {
+	_amigaSkipRun++;
+	_amigaRedrawStats[kStatSkipped]++;
+
+	for (int j = 1; j < _numActors; j++) {
+		Actor *a = _actors[j];
+		if (a->_needRedraw && a->_costume && a->isInCurrentRoom()) {
+			a->_amigaSkippedRedraw = true;
+			// what drawActorCostume() leaves behind
+			a->_needRedraw = a->_amigaPartlyHidden;
+			a->amigaSetupScale();
+		}
+	}
+
+	// resetActorBgs() takes "object drawn" off the strips, and redrawBGAreas()
+	// draws the background again where it finds it. The strips still have to
+	// be seen as changed: "background restored" says that to everybody else.
+	for (int i = 0; i < _gdi->_numStrips; i++) {
+		uint32 &top = gfxUsageBits[3 * (_screenStartStrip + i) + 2];
+		if (top & 0x80000000)
+			top = (top & 0x7FFFFFFF) | 0x40000000;
+	}
+}
+
+// A frame that is drawn, before setActorRedrawFlags().
+void ScummEngine::amigaUnskipActors() {
+	if (!_amigaSkipRun)
+		return;
+	_amigaSkipRun = 0;
+
+	for (int j = 1; j < _numActors; j++) {
+		Actor *a = _actors[j];
+		if (a->_amigaSkippedRedraw) {
+			a->_amigaSkippedRedraw = false;
+			// (hidden or gone since: _needBgReset takes it away)
+			if (a->_visible && a->isInCurrentRoom())
+				a->_needRedraw = true;
+		}
+	}
+}
+
+// Something is about to copy the virtual screen, or to wipe it, outside
+// the frame: the actors of the frame that was not drawn are drawn now. Their
+// animations have been stepped already.
+bool ScummEngine::amigaFlushSkippedFrame() {
+	// (a full redraw is on its way: after a load, or with the screen faded out)
+	if (!_amigaSkipRun || _amigaSkipFrame || _currentRoom == 0 || _fullRedraw || _completeScreenRedraw || !_screenEffectFlag)
+		return false;
+
+	_amigaNoAnimate = true;
+	scummLoop_handleActors();
+	_amigaNoAnimate = false;
+	return true;
 }
 
 // A new number for every shadow table that is seen, and which entries are
@@ -834,7 +981,7 @@ void ScummEngine::amigaFinishActorRedraw() {
 			}
 
 			// held back in processActors()
-			for (int k = 0; k < _amigaNumSorted; k++) {
+			for (int k = 0; k < _amigaNumSorted && !_amigaNoAnimate; k++) {
 				if (_sortedActors[k]->_costume)
 					_sortedActors[k]->animateCostume();
 			}
@@ -856,8 +1003,9 @@ void ScummEngine::amigaFinishActorRedraw() {
 
 	if ((_amigaRedrawStats[kStatFrames] % 100) == 0) {
 		const uint32 now = g_system->getMillis();
-		amigaAGATrace("actor redraw: 100 frames in %u ms, %u by strips (%u strips), %u full draws, %u partial (%u strips), %u same, %u dropped, %u differ",
-					  (unsigned)(now - _amigaRedrawStats[kStatLastTime]), (unsigned)_amigaRedrawStats[kStatPlanned],
+		amigaAGATrace("actor redraw: 100 frames in %u ms, %u skipped, %u by strips (%u strips), %u full draws, %u partial (%u strips), %u same, %u dropped, %u differ",
+					  (unsigned)(now - _amigaRedrawStats[kStatLastTime]), (unsigned)_amigaRedrawStats[kStatSkipped],
+					  (unsigned)_amigaRedrawStats[kStatPlanned],
 					  (unsigned)_amigaRedrawStats[kStatStrips], (unsigned)_amigaRedrawStats[kStatFull],
 					  (unsigned)_amigaRedrawStats[kStatPartial], (unsigned)_amigaRedrawStats[kStatPartialStrips],
 					  (unsigned)_amigaRedrawStats[kStatSame],
@@ -865,7 +1013,7 @@ void ScummEngine::amigaFinishActorRedraw() {
 		_amigaRedrawStats[kStatLastTime] = now;
 		_amigaRedrawStats[kStatPlanned] = _amigaRedrawStats[kStatStrips] = _amigaRedrawStats[kStatFull] = 0;
 		_amigaRedrawStats[kStatPartial] = _amigaRedrawStats[kStatPartialStrips] = _amigaRedrawStats[kStatDropped] = 0;
-		_amigaRedrawStats[kStatSame] = 0;
+		_amigaRedrawStats[kStatSame] = _amigaRedrawStats[kStatSkipped] = 0;
 	}
 }
 

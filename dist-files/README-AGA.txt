@@ -268,6 +268,13 @@ with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
   again, not every character in full. The picture is the same. If you
   ever see a difference, in scummvm.ini, section [scummvm]:
     amiga_actor_redraw=0         (the original way, slower)
+- Day of the Tentacle, Sam & Max and fan games on that engine: when the
+  machine cannot keep the pace of the game, some frames are not drawn
+  (the game goes on, the picture is updated at the next one). The game
+  runs closer to its real speed, with fewer pictures per second. In
+  scummvm.ini, section [scummvm]:
+    amiga_frame_skip=0           (every frame is drawn, slower game)
+    amiga_frame_skip=2           (up to two frames in a row not drawn)
 - Screen shake (SCUMM games): the screen is scrolled by the hardware
   instead of being drawn again at every step. If the picture looks wrong
   while it shakes, in scummvm.ini, section [scummvm]:

@@ -585,7 +585,7 @@ index e236be2f..ea0ef303 100644
  	} else {
  		_driver = new MidiDriver_ADLIB_Lure();
 diff --git a/engines/scumm/actor.cpp b/engines/scumm/actor.cpp
-index 7c48e492..0effde72 100644
+index 7c48e492..28848525 100644
 --- a/engines/scumm/actor.cpp
 +++ b/engines/scumm/actor.cpp
 @@ -2184,6 +2184,10 @@ void Actor::hideActor() {
@@ -599,29 +599,39 @@ index 7c48e492..0effde72 100644
  }
  
  void ActorHE::hideActor() {
-@@ -2328,6 +2332,10 @@ void ScummEngine::processActors() {
+@@ -2328,6 +2332,11 @@ void ScummEngine::processActors() {
  		}
  	}
  	if (!numactors) {
 +#ifdef AMIGAAGA
 +		// a frame like any other for "seen in the frame before"
-+		_amigaFrame++;
++		if (!_amigaSkipFrame)
++			_amigaFrame++;
 +#endif
  		return;
  	}
  
-@@ -2401,6 +2409,10 @@ void ScummEngine::processActors() {
+@@ -2401,6 +2410,19 @@ void ScummEngine::processActors() {
  		}
  	}
  
 +#ifdef AMIGAAGA
++	if (_amigaSkipFrame) {
++		// Nothing is drawn in this frame. The animations go on, in the
++		// order of a frame that is.
++		for (int k = 0; k < numactors; k++) {
++			if (_sortedActors[k]->_costume)
++				_sortedActors[k]->animateCostume();
++		}
++		return;
++	}
 +	amigaCheckActorOrder(numactors);
 +#endif
 +
  	// Finally draw the now sorted actors
  	Actor **end = _sortedActors + numactors;
  	for (Actor **ac = _sortedActors; ac != end; ++ac) {
-@@ -2443,8 +2455,16 @@ void ScummEngine::processActors() {
+@@ -2443,8 +2465,16 @@ void ScummEngine::processActors() {
  				a->animateCostume();
  				a->drawActorCostume();
  			} else {
@@ -629,7 +639,7 @@ index 7c48e492..0effde72 100644
 +				if (_amigaRedrawPlan && (a->_amigaPartStrips[0] | a->_amigaPartStrips[1]))
 +					a->amigaDrawPartial();
 +				a->drawActorCostume();
-+				if (!amigaDeferAnimation())
++				if (!amigaDeferAnimation() && !_amigaNoAnimate)
 +					a->animateCostume();
 +#else
  				a->drawActorCostume();
@@ -638,7 +648,7 @@ index 7c48e492..0effde72 100644
  
  				if (_game.heversion >= 80) {
  					if (VAR_ALWAYS_REDRAW_ACTORS != 0xFF && VAR(VAR_ALWAYS_REDRAW_ACTORS) != 0)
-@@ -2467,6 +2487,10 @@ void ScummEngine::processActors() {
+@@ -2467,6 +2497,10 @@ void ScummEngine::processActors() {
  			}
  		}
  	}
@@ -649,7 +659,7 @@ index 7c48e492..0effde72 100644
  }
  
  void ScummEngine_v6::processActors() {
-@@ -2534,6 +2558,11 @@ void Actor::drawActorCostume(bool hitTestMode) {
+@@ -2534,6 +2568,11 @@ void Actor::drawActorCostume(bool hitTestMode) {
  
  	BaseCostumeRenderer *bcr = _vm->_costumeRenderer;
  	prepareDrawActorCostume(bcr);
@@ -661,7 +671,7 @@ index 7c48e492..0effde72 100644
  
  	// If the actor is partially hidden, redraw it next frame.
  	if (bcr->drawCostume(_vm->_virtscr[kMainVirtScreen], _vm->_gdi->_numStrips, this, _drawToBackBuf) & 1) {
-@@ -2547,6 +2576,9 @@ void Actor::drawActorCostume(bool hitTestMode) {
+@@ -2547,6 +2586,9 @@ void Actor::drawActorCostume(bool hitTestMode) {
  		// Record the vertical extent of the drawn actor
  		_top = bcr->_drawTop;
  		_bottom = bcr->_drawBottom;
@@ -671,7 +681,7 @@ index 7c48e492..0effde72 100644
  	}
  }
  
-@@ -2986,10 +3018,18 @@ void ScummEngine::setActorRedrawFlags() {
+@@ -2986,10 +3028,18 @@ void ScummEngine::setActorRedrawFlags() {
  	// Redraw all actors if a full redraw was requested.
  	// Also redraw all actors in COMI (see bug #1825 for details).
  	if (_fullRedraw || _game.version == 8 || (VAR_ALWAYS_REDRAW_ACTORS != 0xFF && VAR(VAR_ALWAYS_REDRAW_ACTORS) != 0)) {
@@ -690,7 +700,7 @@ index 7c48e492..0effde72 100644
  		for (int i = 0; i < _gdi->_numStrips; i++) {
  			int strip = _screenStartStrip + i;
  			if (testGfxAnyUsageBits(strip)) {
-@@ -3082,6 +3122,23 @@ void ScummEngine_v70he::setActorRedrawFlags() {
+@@ -3082,6 +3132,23 @@ void ScummEngine_v70he::setActorRedrawFlags() {
  void ScummEngine::resetActorBgs() {
  	for (int i = 0; i < _gdi->_numStrips; i++) {
  		int strip = _screenStartStrip + i;
@@ -714,7 +724,7 @@ index 7c48e492..0effde72 100644
  		clearGfxUsageBit(strip, USAGE_BIT_DIRTY);
  		clearGfxUsageBit(strip, USAGE_BIT_RESTORED);
  
-@@ -3093,6 +3150,7 @@ void ScummEngine::resetActorBgs() {
+@@ -3093,6 +3160,7 @@ void ScummEngine::resetActorBgs() {
  					_gdi->resetBackground(_actors[j]->_top, _actors[j]->_bottom, i);
  			}
  		}
@@ -723,10 +733,10 @@ index 7c48e492..0effde72 100644
  
  	for (int i = 1; i < _numActors; i++) {
 diff --git a/engines/scumm/actor.h b/engines/scumm/actor.h
-index bf53cc0c..3885ddf2 100644
+index bf53cc0c..4305e702 100644
 --- a/engines/scumm/actor.h
 +++ b/engines/scumm/actor.h
-@@ -143,6 +143,46 @@ public:
+@@ -143,6 +143,47 @@ public:
  	bool _ignoreTurns = false;
  	bool _drawToBackBuf = false;
  	int32 _layer = 0;
@@ -759,6 +769,7 @@ index bf53cc0c..3885ddf2 100644
 +	bool _amigaWholeOnly = false;		// BaseCostumeRenderer::_amigaWholeOnly of the last full draw
 +	bool _amigaPartlyHidden = false;	// which was cut by a side of the screen: the stock code redraws those every frame
 +	bool _amigaOwedRedraw = false;		// the stock code would have _needRedraw on (a redraw of the same picture was left out)
++	bool _amigaSkippedRedraw = false;	// a redraw was asked in a frame that was not drawn (ScummEngine::amigaSkipActors())
 +	uint32 _amigaDryFrame = 0;			// ScummEngine::_amigaFrame of the dry run that gave
 +	int16 _amigaDryLeft = 0, _amigaDryRight = -1;	// these columns
 +
@@ -1277,10 +1288,36 @@ index 6865310d..f8bae181 100644
  
  /**
 diff --git a/engines/scumm/gfx.cpp b/engines/scumm/gfx.cpp
-index bf85f13c..384e94b9 100644
+index bf85f13c..5195ff23 100644
 --- a/engines/scumm/gfx.cpp
 +++ b/engines/scumm/gfx.cpp
-@@ -1329,6 +1329,10 @@ void ScummEngine::restoreCharsetBg() {
+@@ -533,6 +533,10 @@ void ScummEngine::markRectAsDirty(VirtScreenNumber virt, int left, int right, in
+  * code in the backend is controlled from here.
+  */
+ void ScummEngine::drawDirtyScreenParts() {
++#ifdef AMIGAAGA
++	// (no-op in the frame itself: a banner, the menu, the debugger)
++	amigaFlushSkippedFrame();
++#endif
+ 	// Update verbs
+ 	updateDirtyScreen(kVerbVirtScreen);
+ 
+@@ -551,6 +555,14 @@ void ScummEngine::drawDirtyScreenParts() {
+ }
+ 
+ void ScummEngine_v6::drawDirtyScreenParts() {
++#ifdef AMIGAAGA
++	if (_amigaSkipFrame) {
++		// The blast objects of this frame are not drawn, so there is nothing
++		// to take away. What is dirty stays dirty for the next frame.
++		_blastObjectQueuePos = 0;
++		return;
++	}
++#endif
+ 	// For the Full Throttle credits to work properly, the blast
+ 	// texts have to be drawn before the blast objects. Unless
+ 	// someone can think of a better way to achieve this effect.
+@@ -1329,6 +1341,10 @@ void ScummEngine::restoreCharsetBg() {
  
  void ScummEngine::clearCharsetMask() {
  	memset(getResourceAddress(rtBuffer, 9), 0, _gdi->_imgBufOffs[1]);
@@ -1291,7 +1328,7 @@ index bf85f13c..384e94b9 100644
  }
  
  void ScummEngine::clearTextSurface() {
-@@ -1400,6 +1404,19 @@ static void fill(byte *dst, int dstPitch, uint16 color, int w, int h, uint8 bitD
+@@ -1400,6 +1416,19 @@ static void fill(byte *dst, int dstPitch, uint16 color, int w, int h, uint8 bitD
  #else
  
  static void copy8Col(byte *dst, int dstPitch, const byte *src, int height, uint8 bitDepth) {
@@ -1311,7 +1348,7 @@ index bf85f13c..384e94b9 100644
  	do {
  		memcpy(dst, src, 8 * bitDepth);
  		dst += dstPitch;
-@@ -4381,6 +4398,10 @@ void Gdi::writeRoomColor(byte *dst, byte color) const {
+@@ -4381,6 +4410,10 @@ void Gdi::writeRoomColor(byte *dst, byte color) const {
  #pragma mark -
  
  void ScummEngine::fadeIn(int effect) {
@@ -1322,7 +1359,7 @@ index bf85f13c..384e94b9 100644
  	if (_disableFadeInEffect || (_game.id == GID_MANIAC && _game.platform == Common::kPlatformAmiga)) {
  		// fadeIn() calls can be disabled in TheDig after a SMUSH movie
  		// has been played. Like the original interpreter, we introduce
-@@ -4439,6 +4460,10 @@ void ScummEngine::fadeIn(int effect) {
+@@ -4439,6 +4472,10 @@ void ScummEngine::fadeIn(int effect) {
  }
  
  void ScummEngine::fadeOut(int effect) {
@@ -1333,7 +1370,7 @@ index bf85f13c..384e94b9 100644
  	// Screen fades are disabled in the Amiga version of
  	// Maniac Mansion, verified on WinUAE
  	if (_game.id == GID_MANIAC && _game.platform == Common::kPlatformAmiga) {
-@@ -4788,7 +4813,13 @@ void ScummEngine::scrollEffect(int dir) {
+@@ -4788,7 +4825,13 @@ void ScummEngine::scrollEffect(int dir) {
  	VirtScreen *vs = &_virtscr[kMainVirtScreen];
  
  	int x, y;
@@ -1973,7 +2010,7 @@ index bd3c285c..7d842496 100644
  
  	if (!(var & 0xF000)) {
 diff --git a/engines/scumm/scumm.cpp b/engines/scumm/scumm.cpp
-index d1baa70b..7590f6f2 100644
+index d1baa70b..8cd93828 100644
 --- a/engines/scumm/scumm.cpp
 +++ b/engines/scumm/scumm.cpp
 @@ -1797,7 +1797,25 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
@@ -2054,7 +2091,29 @@ index d1baa70b..7590f6f2 100644
  	if (_game.id == GID_REBEL1) {
  		ScummEngine_v7 *vm7 = (ScummEngine_v7 *)this;
  		InsaneRebel1 *rebel = (InsaneRebel1 *)vm7->getInsane();
-@@ -3145,6 +3177,11 @@ void ScummEngine_v0::scummLoop(int delta) {
+@@ -2925,6 +2957,9 @@ Common::Error ScummEngine::go() {
+ 		// but this way if it overshoots that time will count as part
+ 		// of the main loop.
+ 
++#ifdef AMIGAAGA
++		amigaFrameSkipTick(delta);
++#endif
+ 		waitForTimer(delta * 4);
+ 
+ 		// Run the main loop
+@@ -2966,6 +3001,11 @@ void ScummEngine::waitForTimer(int quarterFrames, bool freezeMacGui) {
+ 
+ 	cur = _system->getMillis();
+ 	uint32 diff = cur - _lastWaitTime;
++#ifdef AMIGAAGA
++	// frame skip: what the game is behind comes off the wait of the main loop
++	diff += _amigaSkipCarry;
++	_amigaSkipCarry = 0;
++#endif
+ 	msecDelay = (msecDelay > diff) ? msecDelay - diff : 0;
+ 	endTime = cur + msecDelay;
+ 
+@@ -3145,6 +3185,12 @@ void ScummEngine_v0::scummLoop(int delta) {
  }
  
  void ScummEngine::scummLoop(int delta) {
@@ -2062,15 +2121,56 @@ index d1baa70b..7590f6f2 100644
 +	_amigaDebugOpcodes = gDebugLevel >= 9 || DebugMan.isDebugChannelEnabled(DEBUG_OPCODES);
 +	_amigaDebugVars = gDebugLevel >= 9 || DebugMan.isDebugChannelEnabled(DEBUG_VARS);
 +	_amigaDebugResource = gDebugLevel >= 9 || DebugMan.isDebugChannelEnabled(DEBUG_RESOURCE);
++	_amigaSkipFrame = false;
 +#endif
  	// Notify the script about how much time has passed, in jiffies
  	if (VAR_TIMER != 0xFF)
  		VAR(VAR_TIMER) = delta;
+@@ -3325,6 +3371,13 @@ load_game:
+ 		if (_game.version > 3)
+ 			displayDialog();
+ 
++#ifdef AMIGAAGA
++		// The scripts, the walks and the animations of this frame, the
++		// background and the objects, but no actor drawn and nothing put on
++		// the screen: see amigaaga-actor-redraw.cpp.
++		_amigaSkipFrame = _amigaSkipWanted && amigaFrameSkipAllowed();
++#endif
++
+ 		scummLoop_handleDrawing();
+ 
+ 		scummLoop_handleActors();
+@@ -3370,6 +3423,10 @@ load_game:
+ 
+ 	/* show or hide mouse */
+ 	CursorMan.showMouse(_cursor.state > 0);
++
++#ifdef AMIGAAGA
++	_amigaSkipFrame = false;
++#endif
+ }
+ 
+ #ifdef ENABLE_HE
+@@ -4134,6 +4191,14 @@ void ScummEngine_v90he::scummLoop_handleDrawing() {
+ #endif
+ 
+ void ScummEngine_v6::scummLoop_handleActors() {
++#ifdef AMIGAAGA
++	if (_amigaSkipFrame) {
++		amigaSkipActors();
++		processActors();
++		return;
++	}
++	amigaUnskipActors();
++#endif
+ 	setActorRedrawFlags();
+ 	resetActorBgs();
+ 	processActors();
 diff --git a/engines/scumm/scumm.h b/engines/scumm/scumm.h
-index 356a3602..54625810 100644
+index 356a3602..57223920 100644
 --- a/engines/scumm/scumm.h
 +++ b/engines/scumm/scumm.h
-@@ -843,6 +843,49 @@ protected:
+@@ -843,6 +843,66 @@ protected:
  	Actor **_actors = nullptr;	// Has _numActors elements
  	Actor **_sortedActors = nullptr;
  
@@ -2082,7 +2182,7 @@ index 356a3602..54625810 100644
 +	bool _amigaRedrawPlan = false;		// this frame goes by _amigaRedrawStrip
 +	byte _amigaRedrawStrip[64] = {};	// per screen strip: restore and redraw every actor in it
 +	int _amigaNumSorted = 0;			// actors in _sortedActors
-+	uint32 _amigaRedrawStats[10] = {};	// see amigaaga-actor-redraw.cpp
++	uint32 _amigaRedrawStats[11] = {};	// see amigaaga-actor-redraw.cpp
 +	byte _amigaShadowCopy[256] = {};	// the shadow table when it was last looked at (compared by longs: keep it on an even address)
 +	uint32 _amigaShadowGen = 0;			// goes up when it has changed
 +	uint32 _amigaShadowDiff[8][8] = {};	// the entries that changed, one bit each, for the last 8 numbers
@@ -2114,13 +2214,30 @@ index 356a3602..54625810 100644
 +	void amigaCheckActorOrder(int numActors);
 +	void amigaFinishActorRedraw();
 +
++	// Frame skip, see amigaaga-actor-redraw.cpp.
++	int _amigaSkipMax = 0;				// amiga_frame_skip: frames in a row that may go undrawn (below 0: always that many, for tests)
++	int _amigaSkipRun = 0;				// frames gone undrawn since the last one drawn
++	bool _amigaSkipWanted = false;		// asked for the frame that starts
++	bool _amigaSkipFrame = false;		// this frame is not drawn
++	int32 _amigaSkipDebt = 0;			// ms the game is behind its own pace
++	uint32 _amigaSkipCarry = 0;			// of those, the ones the next wait of the main loop gives back
++	int _amigaSkipDelta = 0;			// the length of a frame in jiffies
++	int32 _amigaSkipNominal = 0;		// and in ms
++	int _amigaSkipCycle = 0;			// runs of undrawn frames since one was left out
++	bool _amigaNoAnimate = false;		// processActors() draws a frame whose animations are already done
++	void amigaFrameSkipTick(int delta);
++	bool amigaFrameSkipAllowed() const;
++	void amigaSkipActors();
++	void amigaUnskipActors();
++	bool amigaFlushSkippedFrame();
++
 +protected:
 +#endif
 +
  	byte *_arraySlot = nullptr;
  	uint16 *_inventory = nullptr;
  	uint16 *_newNames = nullptr;
-@@ -1596,6 +1639,23 @@ protected:
+@@ -1596,6 +1656,23 @@ protected:
  		return (gfxUsageBits[3 * strip + bit / 32] & (1 << (bit % 32))) != 0;
  	}
  
@@ -2878,3 +2995,32 @@ index e6bd8c04..3a85f965 100644
  	if (dx > 0) {
  		// move right - copy from right to left
  		dst = (byte *)pixels + (pitch - format.bytesPerPixel);
+diff --git a/engines/scumm/script_v6.cpp b/engines/scumm/script_v6.cpp
+index e1e99d50..e691fa16 100644
+--- a/engines/scumm/script_v6.cpp
++++ b/engines/scumm/script_v6.cpp
+@@ -1841,6 +1841,11 @@ void ScummEngine_v6::o6_roomOps() {
+ 			_switchRoomEffect = (byte)(a & 0xFF);
+ 			_switchRoomEffect2 = (byte)(a >> 8);
+ 		} else {
++#ifdef AMIGAAGA
++			// the effect shows the virtual screen
++			if (amigaFlushSkippedFrame())
++				ScummEngine::drawDirtyScreenParts();
++#endif
+ 			fadeIn(_newEffect);
+ 		}
+ 		break;
+@@ -2908,6 +2913,12 @@ void ScummEngine_v6::o6_kernelSetFunctions() {
+ 		grabCursor(args[1], args[2], args[3], args[4]);
+ 		break;
+ 	case 5:
++#ifdef AMIGAAGA
++		// The fade starts from the picture of the frame before, and with
++		// effect 0 that picture stays.
++		if (amigaFlushSkippedFrame())
++			ScummEngine::drawDirtyScreenParts();
++#endif
+ 		fadeOut(args[1]);
+ 		break;
+ 	case 6:
