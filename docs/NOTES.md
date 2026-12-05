@@ -98,4 +98,16 @@ FS-UAE, cycle-exact A1200, 68020 at 14 MHz, 8 MB Fast, Kickstart and Workbench 3
 - normal scenes 15-20 updates per second, full-screen redraws 3-4 fps;
 - Full Throttle demo (`DEMO-PTA.SAN`, 909 frames, 10 fps nominal): 909 frames in about 170 s;
 - The Dig demo (`DEMOFRNT.SAN`, 985 frames, 15 fps nominal): 985 frames in about 182 s;
-- first opening of the ScummVM menu: about 25 s (theme parsing).
+- first opening of the ScummVM menu: about 7 s (theme parsing, see "GUI theme" below).
+
+## GUI theme
+
+The built-in theme (`gui/themes/default.inc`, `DISABLE_FANCY_THEMES`) is 138 KB of XML: `<render_info>` (26 KB) and one `<layout_info>` of 56 KB for each of the two screen sizes, 88 dialogs each. `XMLParser` reads it a character at a time through a stream and builds a hash map for every element, so on a 68020 at 14 MHz the whole text took 28 s; the menu then built the About dialog, which wraps all the credits, another 10 s. Profile of the first opening of the menu in The Black Hole (PC sampler, `--debuglevel=4`): 1392 samples in the parser and what it calls, 503 in `wordWrapText()` and the UTF-8 conversions.
+
+- `ThemeEngine::loadDefaultXML()` parses `<render_info>` and the `<globals>` of the `<layout_info>` whose `resolution` fits (`ThemeParser::resolutionMatches()`), and notes where each `<dialog>` of it starts and ends in the text (`indexLazyLayouts()`).
+- `ThemeEval::hasLayout()` is what every lookup of a layout goes through; when the layout is not there it calls `ThemeEngine::loadLazyLayout()`, which parses that one `<dialog>` wrapped in a `<layout_info>` of its own, after the dialogs it imports. A `Dialog.<name>.<var>` variable (`Shading`) loads the dialog the same way (`ThemeEval::lazyVar()`). The parser is not reentrant: a request that comes while it is parsing is not served, which is why the imports are loaded first.
+- A theme from a file is parsed as before: the index is empty and the loader does nothing.
+- `MainMenuDialog` builds its About, Load and Save dialogs when they are first opened.
+- `XMLParser::parseActiveKey()` counts the known properties of an element in its map of values instead of copying the map and erasing them from the copy.
+
+Measured in the emulator (A1200, 68020, 8 MB), from the key to the menu on the screen: 38 s before, 7.8 s with the layouts on demand and the three dialogs built later, 6.9 s with the parser change too. The launcher is on the screen 7 s after the start instead of 25. First opening of Global Options from the launcher: 4.5 s instead of 1.5; About from the menu: 14 s instead of 7. What is left is `<render_info>`, 5.6 s.

@@ -461,6 +461,48 @@ index 13dfb51d..bf60da22 100644
  
  	FORCEINLINE uint16 READ_UINT16(const void *ptr) {
  		struct Unaligned16 { uint16 val; } __attribute__ ((__packed__, __may_alias__));
+diff --git a/common/formats/xmlparser.cpp b/common/formats/xmlparser.cpp
+index be3574ab..334a8d1b 100644
+--- a/common/formats/xmlparser.cpp
++++ b/common/formats/xmlparser.cpp
+@@ -214,23 +214,28 @@ bool XMLParser::parseActiveKey(bool closed) {
+ 	if (layout->children.contains(key->name)) {
+ 		key->layout = layout->children[key->name];
+ 
+-		StringMap localMap = key->values;
+-		int keyCount = localMap.size();
++		// No copy of the values to tick them off: one hash map built and
++		// emptied for every key of the file is a good part of the parsing
++		// time on a slow CPU. The property names of a key are all different.
++		int keyCount = key->values.size();
+ 
+ 		for (const auto &prop : key->layout->properties) {
+-			if (prop.required && !localMap.contains(prop.name))
+-				return parserError("Missing required property '" + prop.name + "' inside key '" + key->name + "'");
+-			else if (localMap.contains(prop.name)) {
++			if (key->values.contains(prop.name))
+ 				keyCount--;
+-				localMap.erase(prop.name);
+-			}
++			else if (prop.required)
++				return parserError("Missing required property '" + prop.name + "' inside key '" + key->name + "'");
+ 		}
+ 
+ 		if (keyCount > 0) {
+ 			Common::String missingKeys;
+ 
+-			for (auto i = localMap.begin(); i != localMap.end(); ++i)
+-				missingKeys += i->_key + ' ';
++			for (auto i = key->values.begin(); i != key->values.end(); ++i) {
++				bool known = false;
++				for (const auto &prop : key->layout->properties)
++					known = known || prop.name.equalsIgnoreCase(i->_key);
++				if (!known)
++					missingKeys += i->_key + ' ';
++			}
+ 
+ 			return parserError(Common::String::format("Unhandled property inside key '%s' (%s, %d items).", key->name.c_str(), missingKeys.c_str(), keyCount));
+ 		}
 diff --git a/common/hashmap.cpp b/common/hashmap.cpp
 index 61bbf7a8..dd9f07da 100644
 --- a/common/hashmap.cpp
@@ -754,6 +796,52 @@ index 80c6d430..ea4b936f 100644
  
  	byte _codeCur[256];
  
+diff --git a/engines/dialogs.cpp b/engines/dialogs.cpp
+index 28690bd0..6751b970 100644
+--- a/engines/dialogs.cpp
++++ b/engines/dialogs.cpp
+@@ -93,9 +93,11 @@ MainMenuDialog::MainMenuDialog(Engine *engine)
+ 	if (!g_system->hasFeature(OSystem::kFeatureNoQuit) && (!(ConfMan.getBool("gui_return_to_launcher_at_exit")) || !_engine->hasFeature(Engine::kSupportsReturnToLauncher)))
+ 		new GUI::ButtonWidget(this, "GlobalMenu.Quit", _("~Q~uit"), Common::U32String(), kQuitCmd);
+ 
+-	_aboutDialog = new GUI::AboutDialog(true);
+-	_loadDialog = new GUI::SaveLoadChooser(false);
+-	_saveDialog = new GUI::SaveLoadChooser(true);
++	// Built when first used: the About dialog alone wraps all the credits,
++	// ~8 s on a 68020 at 14 MHz, each time the menu is opened first
++	_aboutDialog = nullptr;
++	_loadDialog = nullptr;
++	_saveDialog = nullptr;
+ }
+ 
+ MainMenuDialog::~MainMenuDialog() {
+@@ -121,6 +123,8 @@ void MainMenuDialog::handleCommand(GUI::CommandSender *sender, uint32 cmd, uint3
+ 		break;
+ 	}
+ 	case kAboutCmd:
++		if (!_aboutDialog)
++			_aboutDialog = new GUI::AboutDialog(true);
+ 		_aboutDialog->runModal();
+ 		break;
+ 	case kHelpCmd: {
+@@ -215,6 +219,8 @@ void MainMenuDialog::save() {
+ 		return;
+ 	}
+ 
++	if (!_saveDialog)
++		_saveDialog = new GUI::SaveLoadChooser(true);
+ 	int slot = _saveDialog->runModalWithCurrentTarget();
+ 
+ 	if (slot >= 0) {
+@@ -256,6 +262,8 @@ void MainMenuDialog::load() {
+ 		return;
+ 	}
+ 
++	if (!_loadDialog)
++		_loadDialog = new GUI::SaveLoadChooser(false);
+ 	int slot = _loadDialog->runModalWithCurrentTarget();
+ 
+ 	_engine->setGameToLoadSlot(slot);
 diff --git a/engines/engine.cpp b/engines/engine.cpp
 index 8c55932d..3486dfe6 100644
 --- a/engines/engine.cpp
@@ -3266,3 +3354,363 @@ index e6bd8c04..3a85f965 100644
  	if (dx > 0) {
  		// move right - copy from right to left
  		dst = (byte *)pixels + (pitch - format.bytesPerPixel);
+diff --git a/gui/ThemeEngine.cpp b/gui/ThemeEngine.cpp
+index d0ebc68e..aa8bb4f1 100644
+--- a/gui/ThemeEngine.cpp
++++ b/gui/ThemeEngine.cpp
+@@ -201,6 +201,10 @@ ThemeEngine::ThemeEngine(Common::String id, GraphicsMode mode) :
+ 	_system = g_system;
+ 	_parser = new ThemeParser(this);
+ 	_themeEval = new GUI::ThemeEval();
++#ifdef AMIGAAGA
++	_lazyBusy = false;
++	_themeEval->setLazyLoader(lazyLayoutLoader, this);
++#endif
+ 	_themeEval->setScaleFactor(_scaleFactor);
+ 
+ 	_useCursor = false;
+@@ -743,6 +747,9 @@ bool ThemeEngine::addDrawData(const Common::String &data, bool cached) {
+  *********************************************************/
+ void ThemeEngine::loadTheme(const Common::String &themeId) {
+ 	unloadTheme();
++#ifdef AMIGAAGA
++	_lazyLayouts.clear();
++#endif
+ 
+ 	debug(6, "Loading theme %s", themeId.c_str());
+ 
+@@ -825,6 +832,68 @@ bool ThemeEngine::loadDefaultXML() {
+ 	// into the "default.inc" file, which is ready to be included in the code.
+ #ifndef DISABLE_GUI_BUILTIN_THEME
+ #include "themes/default.inc"
++#ifdef AMIGAAGA
++	// default.inc: the XML header, <render_info>, then one <layout_info>
++	// for each resolution. Parsing all of it took ~28 s on a 68020 at
++	// 14 MHz, most of it for the layouts of dialogs that are never opened.
++	// So: <render_info> and the <globals> of the <layout_info> that fits
++	// the screen now, the <dialog> blocks when they are asked for.
++	assert(ARRAYSIZE(defaultXML) >= 2);
++	const char *header = defaultXML[0];
++	const uint32 headerLen = strlen(header);
++
++	_themeName = "ScummVM Classic Theme (Builtin Version)";
++	_themeId = "builtin";
++	_themeFile.clear();
++
++	for (int i = 1; i < ARRAYSIZE(defaultXML); i++) {
++		const char *text = defaultXML[i];
++		static const char kLayoutInfo[] = "<layout_info";
++		const char *firstDialog = nullptr;
++
++		if (!strncmp(text, kLayoutInfo, sizeof(kLayoutInfo) - 1)) {
++			const char *tagEnd = strchr(text, '>');
++			static const char kResolution[] = "resolution='";
++			const char *res = strstr(text, kResolution);
++			if (tagEnd && res && res < tagEnd) {
++				res += sizeof(kResolution) - 1;
++				const char *resEnd = strchr(res, '\'');
++				if (resEnd && !_parser->resolutionMatches(Common::String(res, resEnd)))
++					continue;
++			}
++			firstDialog = strstr(text, "<dialog ");
++		}
++
++		// the header, this part (a <layout_info> up to its first <dialog>)
++		// and what closes it
++		const uint32 size = firstDialog ? (uint32)(firstDialog - text) : strlen(text);
++		static const char kClose[] = "</layout_info>";
++		const uint32 closeLen = firstDialog ? sizeof(kClose) - 1 : 0;
++		byte *buf = (byte *)malloc(headerLen + size + closeLen + 1);
++		if (!buf)
++			return false;
++		memcpy(buf, header, headerLen);
++		memcpy(buf + headerLen, text, size);
++		memcpy(buf + headerLen + size, kClose, closeLen);
++		buf[headerLen + size + closeLen] = 0;
++
++		_lazyBusy = true;
++		bool result = _parser->loadBuffer(buf, headerLen + size + closeLen);
++		if (result)
++			result = _parser->parse();
++		_parser->close();
++		_lazyBusy = false;
++		free(buf);
++
++		if (!result)
++			return false;
++
++		if (firstDialog)
++			indexLazyLayouts(firstDialog);
++	}
++
++	return true;
++#else
+ 	int xmllen = 0;
+ 
+ 	for (int i = 0; i < ARRAYSIZE(defaultXML); i++)
+@@ -852,12 +921,95 @@ bool ThemeEngine::loadDefaultXML() {
+ 	free(tmpXML);
+ 
+ 	return result;
++#endif
+ #else
+ 	warning("The built-in theme is not enabled in the current build. Please load an external theme");
+ 	return false;
+ #endif
+ }
+ 
++#ifdef AMIGAAGA
++void ThemeEngine::indexLazyLayouts(const char *text) {
++	static const char kDialog[] = "<dialog name='";
++	static const char kDialogEnd[] = "</dialog>";
++
++	for (const char *p = strstr(text, kDialog); p; ) {
++		const char *name = p + sizeof(kDialog) - 1;
++		const char *nameEnd = strchr(name, '\'');
++		const char *end = strstr(p, kDialogEnd);
++		if (!nameEnd || !end)
++			break;
++		end += sizeof(kDialogEnd) - 1;
++
++		// same name in a later <layout_info>: the later one wins, as when
++		// all of them were parsed in a row
++		LazyLayout &l = _lazyLayouts[Common::String(name, nameEnd)];
++		l.text = p;
++		l.size = end - p;
++		l.loaded = false;
++
++		p = strstr(end, kDialog);
++	}
++}
++
++bool ThemeEngine::loadLazyLayout(const char *name) {
++	// asked from inside a parse (a variable of a dialog, for one): the
++	// parser is not reentrant, and what a layout imports is loaded below
++	// before the parser starts
++	if (_lazyBusy || _lazyLayouts.empty())
++		return false;
++
++	LazyLayoutsMap::iterator it = _lazyLayouts.find(name);
++	if (it == _lazyLayouts.end())
++		return false;
++	if (it->_value.loaded)
++		return true;
++
++	// set now, so that a layout that imports itself ends here; taken back
++	// when memory runs out, to try again at the next request
++	LazyLayout &lazy = it->_value;
++	const char *text = lazy.text;
++	const uint32 size = lazy.size;
++	lazy.loaded = true;
++
++	// <import layout='Dialog.X'/> needs X there
++	static const char kImport[] = "<import layout='Dialog.";
++	for (const char *p = strstr(text, kImport); p && p < text + size; p = strstr(p, kImport)) {
++		p += sizeof(kImport) - 1;
++		const char *end = strchr(p, '\'');
++		if (!end)
++			break;
++		if (!loadLazyLayout(Common::String(p, end).c_str())) {
++			lazy.loaded = false;
++			return false;
++		}
++	}
++
++	static const char kOpen[] = "<?xml version = '1.0'?><layout_info>";
++	static const char kClose[] = "</layout_info>";
++	const uint32 openLen = sizeof(kOpen) - 1, closeLen = sizeof(kClose) - 1;
++	byte *buf = (byte *)malloc(openLen + size + closeLen + 1);
++	if (!buf) {
++		lazy.loaded = false;
++		return false;
++	}
++	memcpy(buf, kOpen, openLen);
++	memcpy(buf + openLen, text, size);
++	memcpy(buf + openLen + size, kClose, closeLen + 1);
++
++	_lazyBusy = true;
++	if (!_parser->loadBuffer(buf, openLen + size + closeLen) || !_parser->parse())
++		warning("Built-in theme: could not parse the layout of dialog '%s'", name);
++	_parser->close();
++	_lazyBusy = false;
++
++	free(buf);
++
++	// a parse error would be the same at every try: no second one
++	return true;
++}
++#endif
++
+ bool ThemeEngine::loadThemeXML(const Common::String &themeId) {
+ 	assert(_parser);
+ 	assert(_themeArchive);
+diff --git a/gui/ThemeEngine.h b/gui/ThemeEngine.h
+index 63fbb14c..fffc1a16 100644
+--- a/gui/ThemeEngine.h
++++ b/gui/ThemeEngine.h
+@@ -715,6 +715,25 @@ protected:
+ 	 */
+ 	bool loadDefaultXML();
+ 
++#ifdef AMIGAAGA
++	/**
++	 * Built-in theme: the layout of each dialog stays as text until the
++	 * dialog is first used (see ThemeEval::setLazyLoader()).
++	 */
++	struct LazyLayout {
++		const char *text;	///< "<dialog ...>...</dialog>" inside the theme text
++		uint32 size;
++		bool loaded;
++	};
++	typedef Common::HashMap<Common::String, LazyLayout> LazyLayoutsMap;
++	LazyLayoutsMap _lazyLayouts;
++	bool _lazyBusy;
++
++	void indexLazyLayouts(const char *text);
++	bool loadLazyLayout(const char *name);
++	static void lazyLayoutLoader(void *ctx, const char *name) { ((ThemeEngine *)ctx)->loadLazyLayout(name); }
++#endif
++
+ 	/**
+ 	 * Unloads the currently loaded theme so another one can
+ 	 * be loaded.
+diff --git a/gui/ThemeEval.cpp b/gui/ThemeEval.cpp
+index 71793cf7..2b73d7f2 100644
+--- a/gui/ThemeEval.cpp
++++ b/gui/ThemeEval.cpp
+@@ -49,6 +49,20 @@ void ThemeEval::reset() {
+ 	_layouts.clear();
+ }
+ 
++bool ThemeEval::hasLayout(const Common::String &key) {
++	if (_layouts.contains(key))
++		return true;
++
++#ifdef AMIGAAGA
++	if (_lazyLoader && key.hasPrefix("Dialog.")) {
++		_lazyLoader(_lazyCtx, key.c_str() + 7);
++		return _layouts.contains(key);
++	}
++#endif
++
++	return false;
++}
++
+ bool ThemeEval::getWidgetData(const Common::String &widget, int16 &x, int16 &y, int16 &w, int16 &h) {
+ 	bool useRTL;
+ 
+@@ -64,7 +78,7 @@ bool ThemeEval::getWidgetData(const Common::String &widget, int16 &x, int16 &y,
+ 	Common::String dialogName = "Dialog." + tokenizer.nextToken();
+ 	Common::String widgetName = tokenizer.nextToken();
+ 
+-	if (!_layouts.contains(dialogName))
++	if (!hasLayout(dialogName))
+ 		return false;
+ 
+ 	return _layouts[dialogName]->getWidgetData(widgetName, x, y, w, h, useRTL);
+@@ -79,7 +93,7 @@ Graphics::TextAlign ThemeEval::getWidgetTextHAlign(const Common::String &widget)
+ 	Common::String dialogName = "Dialog." + tokenizer.nextToken();
+ 	Common::String widgetName = tokenizer.nextToken();
+ 
+-	if (!_layouts.contains(dialogName))
++	if (!hasLayout(dialogName))
+ 		return Graphics::kTextAlignInvalid;
+ 
+ 	return _layouts[dialogName]->getWidgetTextHAlign(widgetName);
+@@ -189,11 +203,11 @@ bool ThemeEval::hasDialog(const Common::String &name) {
+ 		tokenizer.nextToken();
+ 
+ 	Common::String dialogName = "Dialog." + tokenizer.nextToken();
+-	return _layouts.contains(dialogName);
++	return hasLayout(dialogName);
+ }
+ 
+ void ThemeEval::reflowDialogLayout(const Common::String &name, Widget *widgetChain) {
+-	if (!_layouts.contains("Dialog." + name)) {
++	if (!hasLayout("Dialog." + name)) {
+ 		warning("No layout found for dialog '%s'", name.c_str());
+ 		return;
+ 	}
+diff --git a/gui/ThemeEval.h b/gui/ThemeEval.h
+index 49cd1d0e..c43ab4e3 100644
+--- a/gui/ThemeEval.h
++++ b/gui/ThemeEval.h
+@@ -49,6 +49,8 @@ public:
+ 	void buildBuiltinVars();
+ 
+ 	int getVar(const Common::String &s) {
++		lazyVar(s);
++
+ 		if (_vars.contains(s))
+ 			return _vars[s];
+ 
+@@ -60,6 +62,8 @@ public:
+ 	}
+ 
+ 	int getVar(const Common::String &s, int def) {
++		lazyVar(s);
++
+ 		if (_vars.contains(s))
+ 			return _vars[s];
+ 
+@@ -73,7 +77,16 @@ public:
+ 
+ 	void setVar(const Common::String &name, int val) { _vars[name] = val; }
+ 
+-	bool hasVar(const Common::String &name) { return _vars.contains(name) || _builtin.contains(name); }
++	bool hasVar(const Common::String &name) { lazyVar(name); return _vars.contains(name) || _builtin.contains(name); }
++
++#ifdef AMIGAAGA
++	// The built-in theme hands over the layout of a dialog only when it is
++	// first asked for: parsing all of them takes ~25 s on a 68020 at 14 MHz.
++	// The loader gets the name without "Dialog." and adds the layout, if
++	// it has one.
++	typedef void (*LazyLoader)(void *ctx, const char *dialog);
++	void setLazyLoader(LazyLoader loader, void *ctx) { _lazyLoader = loader; _lazyCtx = ctx; }
++#endif
+ 
+ 	ThemeEval &addDialog(const Common::String &name, const Common::String &overlays, int16 maxWidth = -1, int16 maxHeight = -1, int inset = 0);
+ 	ThemeEval &addLayout(ThemeLayout::LayoutType type, int spacing = -1, ThemeLayout::ItemAlign itemAlign = ThemeLayout::kItemAlignStart);
+@@ -112,6 +125,26 @@ public:
+ 	void reset();
+ 
+ private:
++	// true if there is a layout with this key ("Dialog.<name>")
++	bool hasLayout(const Common::String &key);
++
++	// a "Dialog.<name>.<var>" variable comes with the layout of its dialog
++	void lazyVar(const Common::String &name) {
++#ifdef AMIGAAGA
++		if (_lazyLoader && name.hasPrefix("Dialog.") && !_vars.contains(name)) {
++			const char *dialog = name.c_str() + 7;
++			const char *end = strchr(dialog, '.');
++			if (end)
++				hasLayout(Common::String(name.c_str(), end));
++		}
++#endif
++	}
++
++#ifdef AMIGAAGA
++	LazyLoader _lazyLoader = nullptr;
++	void *_lazyCtx = nullptr;
++#endif
++
+ 	VariablesMap _vars;
+ 	VariablesMap _builtin;
+ 
+diff --git a/gui/ThemeParser.h b/gui/ThemeParser.h
+index 0ffbc0c1..009cf6e1 100644
+--- a/gui/ThemeParser.h
++++ b/gui/ThemeParser.h
+@@ -52,6 +52,11 @@ public:
+ 		return true;
+ 	}
+ 
++#ifdef AMIGAAGA
++	// for the built-in theme, that picks its <layout_info> before parsing it
++	bool resolutionMatches(const Common::String &resolution) { return resolutionCheck(resolution); }
++#endif
++
+ protected:
+ 	ThemeEngine *_theme;
+ 

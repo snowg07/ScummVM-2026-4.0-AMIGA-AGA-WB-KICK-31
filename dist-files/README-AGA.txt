@@ -303,7 +303,7 @@ camd.library and no MIDI device): see STATUS.
 KEYS
 ----
   Ctrl+F5   ScummVM menu (load, save, options, quit). Opening it for the
-            first time takes about 25 seconds on a 68020 at 14 MHz.
+            first time takes about 7 seconds on a 68020 at 14 MHz.
   F5        the game's own menu, for games that have one.
   Esc       skips scenes and videos.
   Ctrl-C    (from the Shell) closes ScummVM.

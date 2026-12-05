@@ -73,7 +73,7 @@ On the host: c2p against a reference, the software IEEE mul/div against the FPU 
 - No AdLib/MIDI emulation by default, too heavy for a 68020. Speech, effects, WAV tracks, the Paula music of the Amiga versions (with two exceptions, see MUSIC in README-AGA.txt) and iMuse Digital work. With a MIDI interface and `camd.library` the music of the PC games can go to a Roland MT-32 or a General MIDI module (`music_driver=camd`, see README-AGA.txt).
 - No compressed audio: Ogg/MP3/FLAC tracks have to be converted (the Converter or `tools/ogg2wav.sh` do it).
 - Full-screen redraws run at 3-4 fps on a 14 MHz 68020, the Full Throttle and Dig videos at about 5 decoded frames per second. Day of the Tentacle, Sam & Max and the fan games on that engine skip the drawing of a frame when the machine is behind (`amiga_frame_skip`).
-- The first opening of the ScummVM menu takes about 25 seconds (theme parsing).
+- The first opening of the ScummVM menu takes about 7 seconds on a 68020 at 14 MHz (theme parsing).
 - Apart from the CAMD test build, the tests behind this repository are all under emulation: reports from real hardware are welcome.
 
 ## Thanks
