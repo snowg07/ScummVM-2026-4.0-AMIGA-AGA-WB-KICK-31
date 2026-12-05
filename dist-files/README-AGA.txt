@@ -231,9 +231,14 @@ AdLib/MIDI music of PC games is off by default. Instead, each engine
 uses the lightest device that can still play the game's music:
 - Amiga versions (Simon, Elvira, Future Wars, Operation Stealth, Nippon
   Safes, Flight of the Amazon Queen, Gobliiins, ITE, the Sierra SCI and
-  LucasArts games for Amiga, ...): their original Paula music;
-- Sierra AGI games, and SCI games for PC: the PCjr/Tandy music and sound
-  effects (3 square-wave voices), as on those machines;
+  LucasArts games for Amiga, ...): their original Paula music. Two
+  exceptions: Monkey Island 2 and Indiana Jones and the Fate of Atlantis
+  for Amiga stay without music unless you add the tool type
+  MUSIC_DRIVER=amiga to their "Play" icon (not tried: there was no such
+  game to test);
+- Sierra AGI games for PC, Amiga, Atari ST and Mac, and SCI games for
+  PC: the PCjr/Tandy music and sound effects (3 square-wave voices), as
+  on those machines;
 - Kyrandia 1 and 2 and the MADS games for PC: the PC speaker;
 - all games: digital voices and effects, WAV tracks, and the digital
   (iMuse) music of Full Throttle and The Dig.
@@ -252,8 +257,8 @@ speaker, PCjr, the Sierra and Gobliiins music for Amiga), add this tool
 type to the game's "Play" icon (Information... in the Workbench Icons
 menu):
   MUSIC_DRIVER=null
-It does nothing to the Paula music of the other Amiga versions, to
-digital music or to WAV tracks.
+It does nothing to the Paula music of the other Amiga versions (apart
+from the two LucasArts games above), to digital music or to WAV tracks.
 With a 68030/040/060 you can try setting "adlib" as the music device in
 the options.
 
