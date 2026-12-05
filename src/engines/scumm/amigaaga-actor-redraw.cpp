@@ -137,8 +137,13 @@ void ScummEngine::amigaInitActorRedraw() {
 // A new number for every shadow table that is seen, and which entries are
 // not what they were.
 void ScummEngine::amigaSyncShadowTable() {
-	if (!_shadowPalette || _shadowPaletteSize != sizeof(_amigaShadowCopy) ||
-		!memcmp(_amigaShadowCopy, _shadowPalette, sizeof(_amigaShadowCopy)))
+	if (!_shadowPalette || _shadowPaletteSize != sizeof(_amigaShadowCopy))
+		return;
+	// (four entries at a time: this runs for every actor with shadow pixels)
+	int same = 0;
+	while (same < (int)sizeof(_amigaShadowCopy) && READ_UINT32(_amigaShadowCopy + same) == READ_UINT32(_shadowPalette + same))
+		same += 4;
+	if (same == (int)sizeof(_amigaShadowCopy))
 		return;
 
 	_amigaShadowGen++;
@@ -329,21 +334,18 @@ void Actor::amigaNoteShadow(BaseCostumeRenderer *bcr, bool add) {
 	// A scaled limb can draw a column over the last one, so a pixel can go
 	// through the table more than once: the colours the table gives count
 	// as well.
+	// From every colour of the set, follow the table until it gives one that
+	// is in the set (the colours added on the way are done by then).
 	const byte *table = _vm->_shadowPalette;
-	bool grown;
-	do {
-		grown = false;
-		for (int i = 0; i < 256; i++) {
-			if (!_amigaShadowSet[i >> 5]) {
-				i |= 31;
-				continue;
-			}
-			if (stripBit(_amigaShadowSet, i) && !stripBit(_amigaShadowSet, table[i])) {
-				_amigaShadowSet[table[i] >> 5] |= (uint32)1 << (table[i] & 31);
-				grown = true;
+	for (int k = 0; k < 8; k++) {
+		for (uint32 w = _amigaShadowSet[k]; w; w &= w - 1) {
+			int t = table[k * 32 + __builtin_ctz(w)];
+			while (!stripBit(_amigaShadowSet, t)) {
+				_amigaShadowSet[t >> 5] |= (uint32)1 << (t & 31);
+				t = table[t];
 			}
 		}
-	} while (grown);
+	}
 }
 
 // drawActorCostume(), after a full draw.
@@ -614,11 +616,14 @@ bool ScummEngine::amigaPlanActorRedraw() {
 	const int scrolled = camera._cur.x / 8 - camera._last.x / 8;
 	for (int i = 0; i < numStrips; i++) {
 		const int strip = _screenStartStrip + i;
-		if (testGfxObjectUsageBits(strip)) {
+		const uint32 *usage = &gfxUsageBits[3 * strip];
+		// "object drawn" and "background restored", the two top bits
+		if (usage[2] & 0xC0000000) {
 			_amigaRedrawStrip[i] = 1;
 			continue;
 		}
-		if (!testGfxAnyUsageBits(strip))
+		// no actor
+		if (!(usage[0] | usage[1] | (usage[2] & 0x3FFFFFFF)))
 			continue;
 		// rows written since the last screen update with no usage bit set
 		// (text, boxes): the stock redraw puts the actors back over them.

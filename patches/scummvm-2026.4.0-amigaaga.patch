@@ -188,6 +188,52 @@ index 0f81cf68..71a52bf7 100644
  }
  
  void DebugManager::addDebugChannels(const DebugChannelDef *channels) {
+diff --git a/common/endian.h b/common/endian.h
+index 13dfb51d..bf60da22 100644
+--- a/common/endian.h
++++ b/common/endian.h
+@@ -202,7 +202,40 @@
+ // Test for GCC and compatible. These implementations will automatically use
+ // CPU-specific instructions for unaligned data when they are available (eg.
+ // MIPS).
+-#if defined(__GNUC__)
++#if defined(AMIGAAGA) && defined(__mc68020__)
++
++	// A 68020 reads and writes words and longs at any address. With the
++	// packed structs below, this gcc takes them a byte at a time.
++	typedef uint16 __attribute__ ((__may_alias__)) AmigaAGAWord;
++	typedef uint32 __attribute__ ((__may_alias__)) AmigaAGALong;
++
++	FORCEINLINE uint16 READ_UINT16(const void *ptr) {
++		return *(const AmigaAGAWord *)ptr;
++	}
++
++	FORCEINLINE uint32 READ_UINT32(const void *ptr) {
++		return *(const AmigaAGALong *)ptr;
++	}
++
++	FORCEINLINE void WRITE_UINT16(void *ptr, uint16 value) {
++		*(AmigaAGAWord *)ptr = value;
++	}
++
++	FORCEINLINE void WRITE_UINT32(void *ptr, uint32 value) {
++		*(AmigaAGALong *)ptr = value;
++	}
++
++	FORCEINLINE uint64 READ_UINT64(const void *ptr) {
++		struct Unaligned64 { uint64 val; } __attribute__ ((__packed__, __may_alias__));
++		return ((const Unaligned64 *)ptr)->val;
++	}
++
++	FORCEINLINE void WRITE_UINT64(void *ptr, uint64 value) {
++		struct Unaligned64 { uint64 val; } __attribute__((__packed__, __may_alias__));
++		((Unaligned64 *)ptr)->val = value;
++	}
++
++#elif defined(__GNUC__)
+ 
+ 	FORCEINLINE uint16 READ_UINT16(const void *ptr) {
+ 		struct Unaligned16 { uint16 val; } __attribute__ ((__packed__, __may_alias__));
 diff --git a/common/hashmap.cpp b/common/hashmap.cpp
 index 61bbf7a8..dd9f07da 100644
 --- a/common/hashmap.cpp
@@ -539,7 +585,7 @@ index e236be2f..ea0ef303 100644
  	} else {
  		_driver = new MidiDriver_ADLIB_Lure();
 diff --git a/engines/scumm/actor.cpp b/engines/scumm/actor.cpp
-index 7c48e492..80203951 100644
+index 7c48e492..0effde72 100644
 --- a/engines/scumm/actor.cpp
 +++ b/engines/scumm/actor.cpp
 @@ -2184,6 +2184,10 @@ void Actor::hideActor() {
@@ -644,11 +690,14 @@ index 7c48e492..80203951 100644
  		for (int i = 0; i < _gdi->_numStrips; i++) {
  			int strip = _screenStartStrip + i;
  			if (testGfxAnyUsageBits(strip)) {
-@@ -3085,6 +3125,20 @@ void ScummEngine::resetActorBgs() {
- 		clearGfxUsageBit(strip, USAGE_BIT_DIRTY);
- 		clearGfxUsageBit(strip, USAGE_BIT_RESTORED);
- 
+@@ -3082,6 +3122,23 @@ void ScummEngine_v70he::setActorRedrawFlags() {
+ void ScummEngine::resetActorBgs() {
+ 	for (int i = 0; i < _gdi->_numStrips; i++) {
+ 		int strip = _screenStartStrip + i;
 +#ifdef AMIGAAGA
++		// USAGE_BIT_DIRTY and USAGE_BIT_RESTORED, the two top bits
++		gfxUsageBits[3 * strip + 2] &= 0x3FFFFFFF;
++
 +		// The loop below, for the actors that are in the strip only. A strip
 +		// of a partial redraw is one the actor is in (amigaPlanActorRedraw(),
 +		// called just before this).
@@ -662,10 +711,10 @@ index 7c48e492..80203951 100644
 +			}
 +		}
 +#else
- 		for (int j = 1; j < _numActors; j++) {
- 			if (testGfxUsageBit(strip, j) &&
- 				((_actors[j]->_top != 0x7fffffff && _actors[j]->_needRedraw) || _actors[j]->_needBgReset)) {
-@@ -3093,6 +3147,7 @@ void ScummEngine::resetActorBgs() {
+ 		clearGfxUsageBit(strip, USAGE_BIT_DIRTY);
+ 		clearGfxUsageBit(strip, USAGE_BIT_RESTORED);
+ 
+@@ -3093,6 +3150,7 @@ void ScummEngine::resetActorBgs() {
  					_gdi->resetBackground(_actors[j]->_top, _actors[j]->_bottom, i);
  			}
  		}
@@ -1201,7 +1250,7 @@ index 6865310d..f8bae181 100644
  
  /**
 diff --git a/engines/scumm/gfx.cpp b/engines/scumm/gfx.cpp
-index bf85f13c..77f87947 100644
+index bf85f13c..384e94b9 100644
 --- a/engines/scumm/gfx.cpp
 +++ b/engines/scumm/gfx.cpp
 @@ -1329,6 +1329,10 @@ void ScummEngine::restoreCharsetBg() {
@@ -1215,7 +1264,27 @@ index bf85f13c..77f87947 100644
  }
  
  void ScummEngine::clearTextSurface() {
-@@ -4381,6 +4385,10 @@ void Gdi::writeRoomColor(byte *dst, byte color) const {
+@@ -1400,6 +1404,19 @@ static void fill(byte *dst, int dstPitch, uint16 color, int w, int h, uint8 bitD
+ #else
+ 
+ static void copy8Col(byte *dst, int dstPitch, const byte *src, int height, uint8 bitDepth) {
++#ifdef AMIGAAGA
++	// 8 bit screens: two longs a row instead of a call (resetBackground()
++	// comes here for every strip of every actor that is redrawn)
++	if (bitDepth == 1) {
++		do {
++			WRITE_UINT32(dst, READ_UINT32(src));
++			WRITE_UINT32(dst + 4, READ_UINT32(src + 4));
++			dst += dstPitch;
++			src += dstPitch;
++		} while (--height);
++		return;
++	}
++#endif
+ 	do {
+ 		memcpy(dst, src, 8 * bitDepth);
+ 		dst += dstPitch;
+@@ -4381,6 +4398,10 @@ void Gdi::writeRoomColor(byte *dst, byte color) const {
  #pragma mark -
  
  void ScummEngine::fadeIn(int effect) {
@@ -1226,7 +1295,7 @@ index bf85f13c..77f87947 100644
  	if (_disableFadeInEffect || (_game.id == GID_MANIAC && _game.platform == Common::kPlatformAmiga)) {
  		// fadeIn() calls can be disabled in TheDig after a SMUSH movie
  		// has been played. Like the original interpreter, we introduce
-@@ -4439,6 +4447,10 @@ void ScummEngine::fadeIn(int effect) {
+@@ -4439,6 +4460,10 @@ void ScummEngine::fadeIn(int effect) {
  }
  
  void ScummEngine::fadeOut(int effect) {
@@ -1237,7 +1306,7 @@ index bf85f13c..77f87947 100644
  	// Screen fades are disabled in the Amiga version of
  	// Maniac Mansion, verified on WinUAE
  	if (_game.id == GID_MANIAC && _game.platform == Common::kPlatformAmiga) {
-@@ -4788,7 +4800,13 @@ void ScummEngine::scrollEffect(int dir) {
+@@ -4788,7 +4813,13 @@ void ScummEngine::scrollEffect(int dir) {
  	VirtScreen *vs = &_virtscr[kMainVirtScreen];
  
  	int x, y;
@@ -1676,7 +1745,7 @@ index b0f7e3eb..7d0e30d9 100644
  MODULE_OBJS += \
  	gfxM68K.o
 diff --git a/engines/scumm/resource.cpp b/engines/scumm/resource.cpp
-index df195fef..22a1acdf 100644
+index df195fef..fdcf22a2 100644
 --- a/engines/scumm/resource.cpp
 +++ b/engines/scumm/resource.cpp
 @@ -41,6 +41,10 @@
@@ -1690,7 +1759,28 @@ index df195fef..22a1acdf 100644
  namespace Scumm {
  
  enum {
-@@ -863,6 +867,22 @@ void ResourceManager::increaseExpireCounter() {
+@@ -604,6 +608,9 @@ void ScummEngine::nukeCharset(int i) {
+ void ScummEngine::ensureResourceLoaded(ResType type, ResId idx) {
+ 	Common::StackLock lock(_resourceAccessMutex);
+ 
++#ifdef AMIGAAGA
++	if (_amigaDebugResource)
++#endif
+ 	debugC(DEBUG_RESOURCE, "ensureResourceLoaded(%s,%d)", nameOfResType(type), idx);
+ 
+ 	if ((type == rtRoom) && idx > 0x7F && _game.version < 7 && _game.heversion <= 71) {
+@@ -834,6 +841,10 @@ byte *ScummEngine::getResourceAddress(ResType type, ResId idx) {
+ 
+ 	_res->setResourceCounter(type, idx, 1);
+ 
++#ifdef AMIGAAGA
++	// (called for every limb drawn: not even the test of the channel)
++	if (_amigaDebugResource)
++#endif
+ 	debugC(DEBUG_RESOURCE, "getResourceAddress(%s,%d) == %p", nameOfResType(type), idx, (void *)ptr);
+ 	return ptr;
+ }
+@@ -863,6 +874,22 @@ void ResourceManager::increaseExpireCounter() {
  }
  
  void ResourceManager::increaseResourceCounters() {
@@ -1713,7 +1803,7 @@ index df195fef..22a1acdf 100644
  	for (ResType type = rtFirst; type <= rtLast; type = ResType(type + 1)) {
  		ResId idx = _types[type].size();
  		while (idx-- > 0) {
-@@ -1171,6 +1191,9 @@ void ResourceManager::expireResources(uint32 size) {
+@@ -1171,6 +1198,9 @@ void ResourceManager::expireResources(uint32 size) {
  		return;
  
  	oldAllocatedSize = _allocatedSize;
@@ -1723,7 +1813,7 @@ index df195fef..22a1acdf 100644
  
  	do {
  		best_type = rtInvalid;
-@@ -1196,8 +1219,25 @@ void ResourceManager::expireResources(uint32 size) {
+@@ -1196,8 +1226,25 @@ void ResourceManager::expireResources(uint32 size) {
  		if (!best_type)
  			break;
  		nukeResource(best_type, best_res);
@@ -1749,6 +1839,16 @@ index df195fef..22a1acdf 100644
  	increaseResourceCounters();
  
  	debugC(DEBUG_RESOURCE, "Expired resources, mem %d -> %d", oldAllocatedSize, _allocatedSize);
+@@ -1600,6 +1647,9 @@ const byte *ScummEngine::findResource(uint32 tag, const byte *searchin) {
+ 	Common::StackLock lock(_resourceAccessMutex);
+ 	uint32 curpos, totalsize, size;
+ 
++#ifdef AMIGAAGA
++	if (_amigaDebugResource)
++#endif
+ 	debugC(DEBUG_RESOURCE, "findResource(%s, %p)", tag2str(tag), (const void *)searchin);
+ 
+ 	if (!searchin) {
 diff --git a/engines/scumm/saveload.cpp b/engines/scumm/saveload.cpp
 index d1d7a764..9be27458 100644
 --- a/engines/scumm/saveload.cpp
@@ -1846,7 +1946,7 @@ index bd3c285c..7d842496 100644
  
  	if (!(var & 0xF000)) {
 diff --git a/engines/scumm/scumm.cpp b/engines/scumm/scumm.cpp
-index d1baa70b..bcbb35ca 100644
+index d1baa70b..7590f6f2 100644
 --- a/engines/scumm/scumm.cpp
 +++ b/engines/scumm/scumm.cpp
 @@ -1797,7 +1797,25 @@ void ScummEngine::setupScumm(const Common::Path &macResourceFile) {
@@ -1927,19 +2027,20 @@ index d1baa70b..bcbb35ca 100644
  	if (_game.id == GID_REBEL1) {
  		ScummEngine_v7 *vm7 = (ScummEngine_v7 *)this;
  		InsaneRebel1 *rebel = (InsaneRebel1 *)vm7->getInsane();
-@@ -3145,6 +3177,10 @@ void ScummEngine_v0::scummLoop(int delta) {
+@@ -3145,6 +3177,11 @@ void ScummEngine_v0::scummLoop(int delta) {
  }
  
  void ScummEngine::scummLoop(int delta) {
 +#ifdef AMIGAAGA
 +	_amigaDebugOpcodes = gDebugLevel >= 9 || DebugMan.isDebugChannelEnabled(DEBUG_OPCODES);
 +	_amigaDebugVars = gDebugLevel >= 9 || DebugMan.isDebugChannelEnabled(DEBUG_VARS);
++	_amigaDebugResource = gDebugLevel >= 9 || DebugMan.isDebugChannelEnabled(DEBUG_RESOURCE);
 +#endif
  	// Notify the script about how much time has passed, in jiffies
  	if (VAR_TIMER != 0xFF)
  		VAR(VAR_TIMER) = delta;
 diff --git a/engines/scumm/scumm.h b/engines/scumm/scumm.h
-index 356a3602..3c6b469e 100644
+index 356a3602..54625810 100644
 --- a/engines/scumm/scumm.h
 +++ b/engines/scumm/scumm.h
 @@ -843,6 +843,49 @@ protected:
@@ -1955,12 +2056,12 @@ index 356a3602..3c6b469e 100644
 +	byte _amigaRedrawStrip[64] = {};	// per screen strip: restore and redraw every actor in it
 +	int _amigaNumSorted = 0;			// actors in _sortedActors
 +	uint32 _amigaRedrawStats[10] = {};	// see amigaaga-actor-redraw.cpp
-+	// Would debugC() print anything for the opcodes and for the variables?
-+	// Looked up once per frame: the call is made for every one of them.
-+	bool _amigaDebugOpcodes = true, _amigaDebugVars = true;
-+	byte _amigaShadowCopy[256] = {};	// the shadow table when it was last looked at
++	byte _amigaShadowCopy[256] = {};	// the shadow table when it was last looked at (compared by longs: keep it on an even address)
 +	uint32 _amigaShadowGen = 0;			// goes up when it has changed
 +	uint32 _amigaShadowDiff[8][8] = {};	// the entries that changed, one bit each, for the last 8 numbers
++	// Would debugC() print anything for the opcodes, the variables and the
++	// resources? Looked up once per frame: the call is made for every one.
++	bool _amigaDebugOpcodes = true, _amigaDebugVars = true, _amigaDebugResource = true;
 +	void amigaSyncShadowTable();
 +	uint32 _amigaFrame = 2;				// counts the frames (2: no actor was seen in the one before)
 +	struct AmigaCelColors {
@@ -1992,7 +2093,7 @@ index 356a3602..3c6b469e 100644
  	byte *_arraySlot = nullptr;
  	uint16 *_inventory = nullptr;
  	uint16 *_newNames = nullptr;
-@@ -1596,6 +1639,25 @@ protected:
+@@ -1596,6 +1639,23 @@ protected:
  		return (gfxUsageBits[3 * strip + bit / 32] & (1 << (bit % 32))) != 0;
  	}
  
@@ -2001,15 +2102,13 @@ index 356a3602..3c6b469e 100644
 +	// the first one, 0 comes back after the last.
 +	int amigaNextActorInStrip(int strip, int j) const {
 +		const uint32 *usage = &gfxUsageBits[3 * strip];
-+		// (actor j has bit j - 1)
-+		for (int bit = j; bit < _numActors - 1; bit++) {
++		const int end = _numActors - 1;	// actor j has bit j - 1
++		for (int bit = j; bit < end; bit = (bit | 31) + 1) {
 +			const uint32 w = usage[bit >> 5] >> (bit & 31);
-+			if (!w) {
-+				bit |= 31;
-+				continue;
++			if (w) {
++				bit += __builtin_ctz(w);
++				return bit < end ? bit + 1 : 0;
 +			}
-+			if (w & 1)
-+				return bit + 1;
 +		}
 +		return 0;
 +	}

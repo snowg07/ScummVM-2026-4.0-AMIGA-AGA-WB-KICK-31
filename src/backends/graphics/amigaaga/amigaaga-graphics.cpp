@@ -468,7 +468,8 @@ void AmigaAGAGraphicsManager::updateScreen() {
 		ScreenToFront((struct Screen *)_screen);
 		ActivateWindow((struct Window *)_window);
 	}
-	if (s_frames % 200 == 1) {
+	// (bring-up check, three whole screens to add up: high debug levels only)
+	if (gDebugLevel >= 5 && s_frames % 200 == 1) {
 		uint32 sumGame = 0, sumChunky = 0, sumPlane = 0, sumPal = 0;
 		const byte *g = (const byte *)_gameScreen.getPixels();
 		for (int i = 0; i < _gameScreen.w * _gameScreen.h; ++i) sumGame += g[i];
