@@ -52,6 +52,8 @@ The Converter is also built on GitHub by `.github/workflows/build-converter.yml`
 
 Releases are published by `.github/workflows/publish-release.yml`: push a branch `release/<name>` based on `main` with a `release-files/` folder containing `release.conf` (`TAG`, `TITLE`, `TARGET`, optionally `DELETE_RELEASES`, `DELETE_BRANCHES` and `DELETE_TAGS`; without `TAG` it only deletes; `MOVE_TAG=true` moves the tag of an existing release to `TARGET`), an optional `release-notes.md` and the files to attach. The branch is deleted afterwards.
 
+The About dialog shows the release number, which `build.sh` takes from the first heading of `CHANGELOG.md` (`## 2026.4.0-aga8 (2026-12-12)`). While that heading says `(not released yet)` the About says "test build": put the date there before building the release files.
+
 ## Layout
 - `src/backends/platform/amigaaga/`: OSystem and `main()`, timer, semaphores, dlmalloc, Chip RAM buffers, 68020 `memcpy`/`memset`, profiler, the Kickstart math fix, per-engine music defaults
 - `src/backends/graphics/amigaaga/`: AGA screen, dirty tiles, RGB332 overlay, software cursor, c2p in C and 68020 asm, screen copy with tile compare in 68020 asm

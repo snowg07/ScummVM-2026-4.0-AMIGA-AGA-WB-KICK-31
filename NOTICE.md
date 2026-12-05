@@ -31,9 +31,11 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `common/compression/unarj.cpp`
   - `common/debug.cpp`
   - `common/endian.h`
+  - `common/formats/xmlparser.cpp`
   - `common/hashmap.cpp`
   - `common/keyboard.h`
   - `common/path.cpp`
+  - `engines/dialogs.cpp`
   - `engines/engine.cpp`
 - audio:
   - `audio/mods/paula.cpp`
@@ -80,6 +82,14 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
 - graphics:
   - `graphics/scaler/thumbnail_intern.cpp`
   - `graphics/surface.cpp`
+- GUI:
+  - `gui/ThemeEngine.cpp`
+  - `gui/ThemeEngine.h`
+  - `gui/ThemeEval.cpp`
+  - `gui/ThemeEval.h`
+  - `gui/ThemeParser.h`
+  - `gui/about.cpp`
+  - `gui/about.h`
 
 Most modifications are enclosed in `#ifdef AMIGAAGA` or carry an "AmigaOS 3 AGA port" comment; the others are small unconditional changes. The patch file shows every changed line.
 
