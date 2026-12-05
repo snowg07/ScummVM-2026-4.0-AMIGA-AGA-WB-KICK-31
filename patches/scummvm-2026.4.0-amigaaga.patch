@@ -362,7 +362,7 @@ index b29ed060..85b3078b 100644
  		#endif
  		#if defined(RISCOS)
 diff --git a/base/version.cpp b/base/version.cpp
-index 026a7b60..ab6e1bb8 100644
+index 026a7b60..9607a8ee 100644
 --- a/base/version.cpp
 +++ b/base/version.cpp
 @@ -55,7 +55,7 @@
@@ -374,6 +374,18 @@ index 026a7b60..ab6e1bb8 100644
  static const char *version_cookie __attribute__((used)) = "$VER: ScummVM " SCUMMVM_VERSION SCUMMVM_REVISION " (" AMIGA_DATE ")";
  #endif
  const char gScummVMCompiler[] = ""
+@@ -93,6 +93,11 @@ const char gScummVMFeatures[] = ""
+ 	"TAINTED "
+ #endif
+ 
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: AGA screen, Paula sound, CAMD MIDI output
++	"AGA Paula CAMD "
++#endif
++
+ #ifdef USE_TREMOR
+ 	"Tremor "
+ #elif defined(USE_VORBIS)
 diff --git a/common/compression/unarj.cpp b/common/compression/unarj.cpp
 index ce182a84..2bcd0466 100644
 --- a/common/compression/unarj.cpp
@@ -3715,7 +3727,7 @@ index 0ffbc0c1..009cf6e1 100644
  	ThemeEngine *_theme;
  
 diff --git a/gui/about.cpp b/gui/about.cpp
-index e8999e9a..2731f991 100644
+index e8999e9a..312f13fd 100644
 --- a/gui/about.cpp
 +++ b/gui/about.cpp
 @@ -29,6 +29,13 @@
@@ -3732,64 +3744,137 @@ index e8999e9a..2731f991 100644
  #include "gui/gui-manager.h"
  #include "gui/ThemeEval.h"
  #include "gui/widgets/scrollbar.h"
-@@ -85,6 +92,15 @@ static const char *const gpl_text[] = {
+@@ -66,6 +73,22 @@ enum {
+ // TODO: Add different font sizes (for bigger headlines)
+ // TODO: Allow color change in the middle of a line...
+ 
++#ifdef AMIGAAGA
++// AmigaOS 3 AGA port: the dialog shows this port, and cites ScummVM with its
++// copyright and site instead of its long list of credits (in AUTHORS)
++static const char *const amigaaga_text[] = {
++"",
++"C0""Copyright (C) 2026 Danny Ghost",
++"C0""https://github.com/snowg07/",
++"C0""ScummVM-2026-4.0-AMIGA-AGA-WB-KICK-31",
++"",
++"C1""Based on ScummVM",
++"C0""Copyright (C) 2001-2026 The ScummVM Team",
++"C0""https://www.scummvm.org",
++"C0""ScummVM is the legal property of its developers, listed in the COPYRIGHT file distributed with this binary. This port is not affiliated with the ScummVM Team.",
++"",
++};
++#else
+ static const char *const copyright_text[] = {
+ "",
+ "C0""Copyright (C) 2001-2026 The ScummVM Team",
+@@ -74,6 +97,7 @@ static const char *const copyright_text[] = {
+ "C0""ScummVM is the legal property of its developers, whose names are too numerous to list here. Please refer to the COPYRIGHT file distributed with this binary.",
+ "",
+ };
++#endif
+ 
+ static const char *const gpl_text[] = {
+ "",
+@@ -85,7 +109,9 @@ static const char *const gpl_text[] = {
  "",
  };
  
-+#ifdef AMIGAAGA
-+static const char *const amigaaga_text[] = {
-+"",
-+"C0""Amiga AGA port by Danny Ghost",
-+"C0""https://github.com/snowg07/",
-+"C0""ScummVM-2026-4.0-AMIGA-AGA-WB-KICK-31",
-+};
-+#endif
-+
++#ifndef AMIGAAGA
  #include "gui/credits.h"
++#endif
  
  AboutDialog::AboutDialog(bool inGame)
-@@ -112,8 +128,15 @@ void AboutDialog::buildLines() {
+ 	: Dialog(10, 20, 300, 174),
+@@ -110,9 +136,21 @@ void AboutDialog::buildLines() {
+ 	for (i = 0; i < 1; i++)
+ 		_lines.push_back(Common::U32String());
  
++#ifdef AMIGAAGA
++#ifdef AMIGAAGA_RELEASE
++	addLine(Common::U32String("C1""ScummVM-AGA, release " AMIGAAGA_RELEASE AMIGAAGA_RELEASE_NOTE));
++#else
++	addLine(Common::U32String("C1""ScummVM-AGA"));
++#endif
++	Common::String version("C0""Unofficial port of ScummVM ");
++	version += gScummVMVersion;
++	version += " for Amigas with the AGA chipset and AmigaOS 3.x";
++	addLine(version);
++#else
  	Common::String version("C0""ScummVM ");
  	version += gScummVMVersion;
-+#ifdef AMIGAAGA
-+	version += " for Amiga AGA";
-+#endif
  	addLine(version);
- 
-+#ifdef AMIGAAGA_RELEASE
-+	addLine(Common::U32String("C1""Release " AMIGAAGA_RELEASE AMIGAAGA_RELEASE_NOTE));
 +#endif
-+
+ 
  	#ifdef RELEASE_BUILD
  	// I18N: built with <compiler>
- 	Common::U32String date = Common::U32String::format(_("(built with %s)"), gScummVMCompiler);
-@@ -123,6 +146,11 @@ void AboutDialog::buildLines() {
+@@ -123,8 +161,13 @@ void AboutDialog::buildLines() {
  	#endif
  	addLine(Common::U32String("C2") + date);
  
 +#ifdef AMIGAAGA
 +	for (i = 0; i < ARRAYSIZE(amigaaga_text); i++)
 +		addLine(Common::U32String(amigaaga_text[i]));
-+#endif
-+
++#else
  	for (i = 0; i < ARRAYSIZE(copyright_text); i++)
  		addLine(Common::U32String(copyright_text[i]));
++#endif
  
-@@ -226,6 +254,12 @@ void AboutDialog::buildLines() {
- 	for (i = 0; i < ARRAYSIZE(credits); i++)
- 		addLine(Common::U32String(credits[i], Common::kUtf8));
+ 	Common::U32String features("C1");
+ 	features += _("Features compiled in:");
+@@ -135,6 +178,11 @@ void AboutDialog::buildLines() {
+ 
+ 	_lines.push_back(Common::U32String());
  
 +#ifdef AMIGAAGA
-+	updateScrollbarRange();
-+}
-+
-+void AboutDialog::updateScrollbarRange() {
++	// AmigaOS 3 AGA port: SSE2, AVX2 and NEON do not exist on a 68k
++	addLine(Common::U32String("C1""Processor:"));
++	addLine(Common::U32String("C0""68020 or better, no FPU needed"));
++#else
+ 	Common::U32String extensionSupportString[3] = { _("not supported"), _("disabled"), _("enabled") };
+ 
+ 	byte sse2Support = 0;
+@@ -168,11 +216,17 @@ void AboutDialog::buildLines() {
+ 		extensionSupportString[neonSupport].c_str());
+ 
+ 	addLine(compiledExtensionsList);
 +#endif
+ 
+ 	_lines.push_back(Common::U32String());
+ 
+ 	Common::U32String engines("C1");
++#ifdef AMIGAAGA
++	// AmigaOS 3 AGA port: the engines are split over nine executables
++	engines += Common::U32String("Engines in this executable:");
++#else
+ 	engines += _("Available engines:");
++#endif
+ 	addLine(engines);
+ 
+ 	Common::StringArray enginesDetected;
+@@ -218,13 +272,22 @@ void AboutDialog::buildLines() {
+ 		//addLine("");
+ 	}
+ 
++#ifdef AMIGAAGA_EXECUTABLES
++	// AmigaOS 3 AGA port: all the executables and their games (variants.txt)
++	_lines.push_back(Common::U32String());
++	addLine(Common::U32String("C1""The executables of ScummVM-AGA:"));
++	addLine(Common::U32String("C0" AMIGAAGA_EXECUTABLES));
++#endif
++
+ 	for (i = 0; i < ARRAYSIZE(gpl_text); i++)
+ 		addLine(Common::U32String(gpl_text[i]));
+ 
++#ifndef AMIGAAGA
+ 	_lines.push_back(Common::U32String());
+ 
+ 	for (i = 0; i < ARRAYSIZE(credits); i++)
+ 		addLine(Common::U32String(credits[i], Common::kUtf8));
++#endif
+ 
  	if (_scrollbar) {
  		_scrollbar->_numEntries = _lines.size() * _lineHeight;
- 		int buttonHeight = g_gui.xmlEval()->getVar("Globals.Button.Height", 24);
-@@ -259,6 +293,9 @@ void AboutDialog::open() {
+@@ -259,6 +322,9 @@ void AboutDialog::open() {
  	_scrollTime = g_system->getMillis() + kScrollStartDelay;
  	_scrollPos = 0.0f;
  	_willClose = false;
@@ -3799,15 +3884,15 @@ index e8999e9a..2731f991 100644
  
  	_fluidScroller->reset();
  	Dialog::open();
-@@ -349,9 +386,23 @@ void AboutDialog::drawDialog(DrawLayer layerToDraw, bool resetClipping) {
+@@ -349,9 +415,23 @@ void AboutDialog::drawDialog(DrawLayer layerToDraw, bool resetClipping) {
  									ThemeEngine::kFontStyleBold, ThemeEngine::kFontColorNormal, true, _textDrawableArea);
  		y += _lineHeight;
  	}
 +#ifdef AMIGAAGA
 +	// AmigaOS 3 AGA port: the pause before the text scrolls counts from the
-+	// first drawing, not from open(). On a 68020 opening the dialog takes
-+	// longer than the pause, and the first lines (the version, this port)
-+	// had scrolled away before they were ever shown.
++	// first drawing, not from open(). On a 68020 opening the dialog can take
++	// longer than the pause, and the first lines (this port) had scrolled
++	// away before they were ever shown.
 +	if (_scrollWaitDraw) {
 +		_scrollWaitDraw = false;
 +		_scrollTime = g_system->getMillis() + kScrollStartDelay;
@@ -3823,72 +3908,78 @@ index e8999e9a..2731f991 100644
  	const uint32 t = g_system->getMillis();
  
  	if (_fluidScroller->update(t, _scrollPos)) {
-@@ -492,11 +543,27 @@ void AboutDialog::reflowLayout() {
+@@ -471,7 +551,9 @@ void AboutDialog::handleKeyUp(Common::KeyState state) {
+ 
+ void AboutDialog::reflowLayout() {
+ 	Dialog::reflowLayout();
++#ifndef AMIGAAGA
+ 	int i;
++#endif
+ 
+ 	int16 screenW, screenH;
+ 	const Common::Rect screenArea = g_system->getSafeOverlayArea(&screenW, &screenH);
+@@ -492,11 +574,16 @@ void AboutDialog::reflowLayout() {
  	// Heuristic to compute 'optimal' dialog width
  	int maxW = _w - 2 * _xOff - scrollbarWidth - 10;
  	int optimalW = 0;
 +#ifdef AMIGAAGA
-+	// AmigaOS 3 AGA port: measuring every line of the credits and wrapping the
-+	// whole text take seconds on a 68020, and the dialog is reflowed when it is
-+	// built and again when it is opened. Both are done again only when the font
-+	// or the widths changed.
-+	const void *font = &g_gui.getFont();
-+	const bool sameFont = !_lines.empty() && font == _textFont && _lineHeight == _textLineHeight;
-+	if (sameFont && maxW == _textMaxW) {
-+		optimalW = _textOptimalW;
-+	} else {
-+#endif
++	// AmigaOS 3 AGA port: no list of credits to measure, the widest dialog
++	optimalW = maxW;
++#else
  	for (i = 0; i < ARRAYSIZE(credits); i++) {
  			int tmp = g_gui.getStringWidth(credits[i]) + 5;
  			if (optimalW < tmp && tmp <= maxW)
  				optimalW = tmp;
  	}
-+#ifdef AMIGAAGA
-+	}
-+	_textMaxW = maxW;
-+	_textOptimalW = optimalW;
 +#endif
  	_w = optimalW + 2 * _xOff + scrollbarWidth + 20;
  
  	// Make sure it's not wider than max width
-@@ -526,7 +593,19 @@ void AboutDialog::reflowLayout() {
- 	// Make it fit in the safe area
- 	screenArea.constrain(_x, _y, _w, _h);
- 
-+#ifdef AMIGAAGA
-+	const int wrapW = _textRect.width() - 2 * _xOff;
-+	if (sameFont && wrapW == _textWrapW) {
-+		updateScrollbarRange();
-+	} else {
-+		buildLines();
-+		_textFont = font;
-+		_textLineHeight = _lineHeight;
-+		_textWrapW = wrapW;
-+	}
-+#else
- 	buildLines();
-+#endif
- 
- 	int maxScroll = MAX(0, (int)(_lines.size() * _lineHeight) - _textRect.height());
- 	_fluidScroller->setBounds((float)maxScroll, _textRect.height(), (float)_scrollbar->_singleStep);
 diff --git a/gui/about.h b/gui/about.h
-index 5c2a50f7..7063eccc 100644
+index 5c2a50f7..3c9faf8a 100644
 --- a/gui/about.h
 +++ b/gui/about.h
-@@ -56,6 +56,16 @@ protected:
+@@ -56,6 +56,10 @@ protected:
  
  	void addLine(const Common::U32String &str);
  	void buildLines();
 +#ifdef AMIGAAGA
-+	// AmigaOS 3 AGA port: what the dialog width and the wrapped lines were
-+	// computed for (reflowLayout() does them again only when it changed), and
-+	// whether the dialog has been drawn since open()
-+	void updateScrollbarRange();
-+	const void *_textFont = nullptr;
-+	uint32 _textLineHeight = 0;
-+	int _textMaxW = -1, _textOptimalW = 0, _textWrapW = -1;
++	// AmigaOS 3 AGA port: set by open(), cleared by the first drawDialog()
 +	bool _scrollWaitDraw = false;
 +#endif
  
  	EEHandler	*_eeHandler;
  
+diff --git a/engines/scumm/detection.cpp b/engines/scumm/detection.cpp
+index 527fcd73..f96e716b 100644
+--- a/engines/scumm/detection.cpp
++++ b/engines/scumm/detection.cpp
+@@ -262,8 +262,14 @@ const char *ScummMetaEngineDetection::getEngineName() const {
+ 		"v0-v6 games"
+ 
+ #if defined(ENABLE_SCUMM_7_8)
++#ifdef AMIGAAGA
++		// AmigaOS 3 AGA port: the only v8 game, The Curse of Monkey Island,
++		// needs 640x480
++		", v7 games"
++#else
+ 		", v7 & v8 games"
+ #endif
++#endif
+ #if defined(ENABLE_HE)
+ 		", HE71+ games"
+ #endif
+@@ -273,8 +279,13 @@ const char *ScummMetaEngineDetection::getEngineName() const {
+ }
+ 
+ const char *ScummMetaEngineDetection::getOriginalCopyright() const {
++#if defined(AMIGAAGA) && !defined(ENABLE_HE)
++	// AmigaOS 3 AGA port: built without the Humongous games
++	return "LucasArts SCUMM Games (C) LucasArts";
++#else
+ 	return "LucasArts SCUMM Games (C) LucasArts\n"
+ 	       "Humongous SCUMM Games (C) Humongous";
++#endif
+ }
+ 
+ REGISTER_PLUGIN_STATIC(SCUMM_DETECTION, PLUGIN_TYPE_ENGINE_DETECTION, ScummMetaEngineDetection);

@@ -56,6 +56,7 @@ The modifications to the original ScummVM files are in `patches/scummvm-2026.4.0
   - `engines/scumm/base-costume-optimised.cpp`
   - `engines/scumm/base-costume.h`
   - `engines/scumm/costume.cpp`
+  - `engines/scumm/detection.cpp`
   - `engines/scumm/dialogs.cpp`
   - `engines/scumm/dialogs.h`
   - `engines/scumm/gfx.cpp`

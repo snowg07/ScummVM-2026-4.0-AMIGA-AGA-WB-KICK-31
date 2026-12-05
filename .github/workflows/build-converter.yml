@@ -4,17 +4,20 @@ name: Build Converter
 # keeps it as the run's artifact "ScummVM-AGA-Converter". The Converter
 # carries the Amiga executables, so they are built here first, but only
 # the Converter comes out.
-# Runs on every push to main that touches the code, or by hand from the
+# Runs on every push to main that touches the code or CHANGELOG.md (the
+# About dialog takes the release number from it), or by hand from the
 # Actions tab (Run workflow).
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/workflows/publish-release.yml'
+    paths:
+      - '**'
+      - '!**.md'
+      - 'CHANGELOG.md'
+      - '!docs/**'
+      - '!.github/workflows/publish-release.yml'
 
 permissions:
   contents: read

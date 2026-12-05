@@ -39,19 +39,6 @@ if [ ! -d "$SRC" ]; then
 	(cd "$SRC" && patch -p1 < "$HERE/patches/scummvm-$VERSION-amigaaga.patch")
 fi
 
-# release number for the About dialog, from the first heading of CHANGELOG.md:
-# "## 2026.4.0-aga8 (2026-12-12)"; "(not released yet)" there makes it a test build
-REL=$(sed -n "s/^## $VERSION-aga\([0-9][0-9]*\) (\(.*\))\$/\1 \2/p" "$HERE/CHANGELOG.md" | sed -n 1p)
-REL_NUM=${REL%% *}
-REL_NOTE=""
-if [ "${REL#* }" = "not released yet" ]; then REL_NOTE=" (test build)"; fi
-[ -n "$REL_NUM" ] || { echo "CHANGELOG.md: no '## $VERSION-agaN (...)' heading" >&2; exit 1; }
-REL_H=$SRC/backends/platform/amigaaga/amigaaga-release.h
-printf '/* written by build.sh from CHANGELOG.md */\n#define AMIGAAGA_RELEASE "%s"\n#define AMIGAAGA_RELEASE_NOTE "%s"\n' \
-	"$REL_NUM" "$REL_NOTE" > "$REL_H.new"
-if cmp -s "$REL_H.new" "$REL_H"; then rm -f "$REL_H.new"; else mv "$REL_H.new" "$REL_H"; fi
-echo "About dialog: release $REL_NUM$REL_NOTE"
-
 # 2. one configure + make per variants.txt line, in WORK/build-<dir>
 #    (build-aga = ScummVM, build-v7 = ScummVM-v7, ...), 68020 soft-float, libnix
 export CXXFLAGS="-m68020 -msoft-float -mcrt=nix20 -Uamiga -Uamigaos -Uamigaos3 -Umc68000 -Umc68020"
@@ -78,6 +65,25 @@ build_variant() {
 
 # variants.txt: <dir> <executable> <floppy set> <engines> <data files> <description>
 variants() { grep -v '^[[:space:]]*\(#\|$\)' "$HERE/variants.txt"; }
+
+# what the About dialog shows of this port, in amigaaga-release.h: the release
+# number, from the first heading of CHANGELOG.md ("## 2026.4.0-aga8 (2026-12-12)";
+# "(not released yet)" there makes it a test build), and the executables with
+# their games, from variants.txt
+REL_LINE=$(grep -m 1 '^## ' "$HERE/CHANGELOG.md" | tr -d '\r' || true)
+REL=$(printf '%s\n' "$REL_LINE" | sed -n "s/^## $VERSION-aga\([0-9][0-9]*\) (\(.*\)) *\$/\1 \2/p")
+[ -n "$REL" ] || { echo "CHANGELOG.md: the first heading is '$REL_LINE', not '## $VERSION-agaN (date)'" >&2; exit 1; }
+REL_NUM=${REL%% *}
+REL_NOTE=""
+if [ "${REL#* }" = "not released yet" ]; then REL_NOTE=" (test build)"; fi
+REL_EXES=$(variants | while read -r dir exe set engines data desc; do printf '%s - %s\\n' "$exe" "$desc"; done | sed 's/"/\\"/g')
+REL_H=$SRC/backends/platform/amigaaga/amigaaga-release.h
+REL_TEXT=$(printf '/* written by build.sh from CHANGELOG.md and variants.txt */\n#define AMIGAAGA_RELEASE "%s"\n#define AMIGAAGA_RELEASE_NOTE "%s"\n#define AMIGAAGA_EXECUTABLES "%s"' \
+	"$REL_NUM" "$REL_NOTE" "${REL_EXES%\\n}")
+# rewritten only when it changes, so that make rebuilds the About only then
+if [ "$(cat "$REL_H" 2>/dev/null)" != "$REL_TEXT" ]; then printf '%s\n' "$REL_TEXT" > "$REL_H"; fi
+echo "About dialog: release $REL_NUM$REL_NOTE"
+
 while read -r dir exe set engines data desc; do
 	build_variant "$dir" "$engines"
 done < <(variants)
@@ -104,8 +110,8 @@ done < <(variants)
 iconv -f UTF-8 -t ISO-8859-1 "$HERE/dist-files/README-AGA.txt" > "$DIST/README-AGA.txt"
 cp "$HERE/tools/ogg2wav.sh" "$DIST/"
 mkdir -p "$DIST/Source" "$DIST/Source/converter"
-cp -r "$HERE/patches" "$HERE/src" "$HERE/installer" "$HERE/build.sh" "$HERE/toolchain.sh" "$HERE/variants.txt" "$HERE/README.md" \
-	"$HERE/CHANGELOG.md" "$HERE/LICENSE" "$HERE/NOTICE.md" "$DIST/Source/"
+cp -r "$HERE/patches" "$HERE/src" "$HERE/installer" "$HERE/dist-files" "$HERE/tools" "$HERE/build.sh" "$HERE/toolchain.sh" \
+	"$HERE/variants.txt" "$HERE/README.md" "$HERE/CHANGELOG.md" "$HERE/LICENSE" "$HERE/NOTICE.md" "$DIST/Source/"
 cp -r "$HERE/converter/src" "$HERE/converter/tools" "$HERE/converter/win32" "$HERE/converter/third_party" \
 	"$HERE/converter/build.sh" "$HERE/converter/README.md" "$DIST/Source/converter/"
 
