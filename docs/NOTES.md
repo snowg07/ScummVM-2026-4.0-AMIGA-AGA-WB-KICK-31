@@ -6,7 +6,7 @@ Things found along the way that are not obvious from the code.
 `mathieeesingbas.library` V40 in the A1200 ROM is broken on machines without an FPU: `IEEESPMul` and `IEEESPDiv` point into the vector table itself and crash with guru 8000000B. `amigaaga-mathfix` patches the two vectors with software routines at startup and puts them back on exit. Details in [verification.md](verification.md).
 
 ## Memory (8 MB Fast)
-- `-Os` everywhere, `-O2` only for the hot files listed in `amigaaga.mk`. The v7 executable went from 5.15 to 3.9 MB.
+- `-Os` everywhere, `-O2` only for the hot files listed in `amigaaga.mk`. The v7 executable went from 5.15 to 3.96 MB.
 - dlmalloc on top of `AllocMem` segments. libnix's malloc over exec `Allocate()` took more than half of the startup time.
 - Rebel Assault is left out of the v7 build (-0.38 MB).
 - The v7 resource cache is a quarter of the free memory at startup (`amiga_resource_cache`), not a fixed 6 MB.
@@ -25,7 +25,7 @@ Things found along the way that are not obvious from the code.
 - `updateScreen()` summed the game screen, the chunky buffer and a bitplane every 200 frames for a trace line, whatever the debug level: 0.3 s each time on a 68020. Debug level 5 and up only.
 - The Black Hole, the same four minutes of scripted play after the intro (random walking and clicking), 68020 at 14 MHz: 154 ms per frame before the same-picture check and the interpreter changes, 76 after. The runs do not see the same frames (a faster game gets further), so this is an average over what each one reached.
 - No cache of decoded costume cels. After the changes above, drawing the characters is 13 to 18% of the time in The Black Hole (`amigaCostumeColumn_020` plus the scaled decoders), and a masked copy from a cache would still cost a part of that: at most about a tenth of the frame time to gain, for 128 to 256 KB of memory and a second drawing path to keep pixel-exact with the first. The script interpreter, c2p and the ROM calls are each as large.
-- The first start of a game went from 105 s to under 4 s: no BDF font scaling in soft-float, dlmalloc, GUI theme loaded only when the menu is opened.
+- The first start of a game, from `main()` to the first picture, went from 105 s to about 8 s: no BDF font scaling in soft-float, dlmalloc, GUI theme loaded only when the menu is opened.
 
 ## Partial actor redraw (SCUMM v6, classic costumes)
 `setActorRedrawFlags()` flags every actor that shares an 8 pixel strip with anything else, in every frame: background back under all of it, whole costume again. `amigaaga-actor-redraw.cpp` redoes only the strips where something changed and draws the unchanged actors clipped to those strips, in the usual order. Things that had to be right for the picture to stay identical:
@@ -70,14 +70,25 @@ MIDI out: ScummVM's CAMD driver (`backends/midi/camd.cpp`, written for AmigaOS 4
 
 `error()`: `Engine` does not install ScummVM's error handler, the one that starts the text debugger. Its console waits for input on the Shell (there is none from Workbench) behind the game screen, so the game looked frozen. `messageBox()` shows nothing for errors either: `fatalError()` comes next, closes the screen and shows the requester there. The Ctrl+Alt+D key that opens the same debugger is not in the keymap. Still open: an `error()` raised inside the audio process (a module player called from the mixer callback) does not get to the requester.
 
+`MidiDriver_Emulated::readBuffer()` (`audio/softsynth/emumidi.h`) loops until it has made all its samples, in steps of `_nextTick`, which stays 0 until `open()` has worked out `_samplesPerTick`. Kyrandia's PC speaker driver starts the stream in its constructor and is opened later. On other systems the mixer thread spins for a moment; here the mixer is a process above the game's task, so `open()` never ran and the game froze on its first screen. `readBuffer()` returns silence until the driver is open.
+
+Music defaults: Gobliiins for Amiga gets `pcspk`, any device takes its `_noMusic` away and `adlib` is "not found" without an OPL emulator (a message box at each start). A `music_driver` from the command line or the Play icon always counts, `null` too; in scummvm.ini `null` and `auto` do not. The Amiga and Mac versions of the Sierra games (AGI, SCI, DGDS) have their rules written from the engines' code only: there was no such game to run.
+
 ## Workbench start
 libnix passes `argc == 0` and the WBStartup message. `main()` builds a fake argv: with a project icon whose default tool is ScummVM (the Converter's "Play" icon) or a drawer shift-clicked together with ScummVM, it becomes `--path=<drawer> --auto-detect`. A relative default tool such as `ScummVM/ScummVM-Misc` is resolved from the project's drawer by Workbench 3.1, which is what the standalone LHA relies on.
+
+`--auto-detect` runs the game in a temporary target that only holds `engineid` and `gameid`. The per game music defaults (`amigaaga-gamedefaults.cpp`) read the platform from the target, so from a Play icon they saw none: Kyrandia for PC got no PC speaker music, Gobliiins for Amiga no music, and the Amiga and Mac rules never applied. `runGame()` in `base/main.cpp` now writes the platform of the detected version into the target before `engineInit()`, as a target added from the launcher has it. The log line `game defaults: <engine>/<game> (<platform>)` shows what was seen.
 
 ## Long paths and Lock()
 `Lock(path.c_str(), ...)` on a temporary string breaks with the `<proto/dos.h>` inline macros: the temporary dies before the call. Up to 23 characters the string lives inside the object and it works by luck, longer paths are on the heap, already freed, and `Lock()` gets an empty name (so it locks the current directory). Fixed with named locals in `amigaos3-fs.cpp`.
 
 ## Out of memory
 ScummVM is built without exceptions, but libstdc++'s `operator new` still throws `std::bad_alloc`, and the default `abort()` skips the exit list: audio process left running, screen open, memory lost. `std::set_terminate()` now goes through `fatalError()`.
+
+## Release files
+The base floppies leave out `NEWS.md` (ScummVM's own release notes, 190 KB): with it the archive is 30 KB over five floppies. It is in the LHA package.
+
+`tools/opcheck.py` reports two false positives it cannot tell from code: in `ScummVM-90s` two words inside the text table of `Sherlock::Tattoo::TattooFixedText`, and in `ScummVM-Sierra` one inside the patch table of `Sci::ScriptPatcher::processScript` (`0010 f202`, an address in a list of addresses and counters). Both are data.
 
 ## FS-UAE
 With a host folder as hard disk, FS-UAE sometimes loses the completion of a DOS packet under heavy host load and the emulated program stalls for seconds (or for good). It has nothing to do with ScummVM. Use HDF images for long tests.

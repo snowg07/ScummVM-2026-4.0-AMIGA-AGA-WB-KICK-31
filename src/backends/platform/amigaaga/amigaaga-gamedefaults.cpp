@@ -74,8 +74,10 @@ const char *musicDriverFor(const Common::String &engine, const Common::String &g
 		return amigaLike ? "adlib" : nullptr;
 	}
 	if (engine == "gob") {
-		// Infogrames/Protracker music is skipped while _noMusic is set
-		return platform == Common::kPlatformAmiga ? "adlib" : nullptr;
+		// Infogrames/Protracker music is skipped while _noMusic is set, and
+		// that goes away with any device.  Not adlib: without an OPL
+		// emulator it is "not found" and a message box says so at each start
+		return platform == Common::kPlatformAmiga ? "pcspk" : nullptr;
 	}
 	if (engine == "kyra") {
 		// Kyrandia 1-2 DOS have PC speaker tracks (*.PCS)
@@ -114,16 +116,26 @@ void applyMusicDefault(const Common::String &domain, const Common::String &engin
 	// on the Play icon) they would send their notes to it or go silent.
 	const bool paulaOnly = (platform == Common::kPlatformAmiga || platform == Common::kPlatformMacintosh) &&
 						   (Common::String(driver) == "adlib" || Common::String(driver) == "amiga");
-	// user's choice wins (cmdline, game, global). null/auto don't count,
-	// older builds of this port wrote the global null to the game domain on
-	// --auto-detect
+	// user's choice wins (cmdline, game, global). On the command line (and
+	// the Play icon) anything counts, null too. In scummvm.ini null/auto
+	// don't: the port writes null as the global default, and older builds
+	// wrote it to the game domain on --auto-detect
 	const Common::String domains[] = { Common::ConfigManager::kTransientDomain, domain, Common::ConfigManager::kApplicationDomain };
+	bool camdPassedOver = false;
 	for (const Common::String &d : domains) {
 		if (!ConfMan.hasKey("music_driver", d))
 			continue;
 		const Common::String choice = ConfMan.get("music_driver", d);
-		if (choice != "null" && choice != "auto" && !(paulaOnly && choice == "camd"))
-			return;
+		if (paulaOnly && choice == "camd") {
+			camdPassedOver = true;
+			continue;
+		}
+		if (d != Common::ConfigManager::kTransientDomain && (choice == "null" || choice == "auto"))
+			continue;
+		// the camd that does not count sits in a domain that comes first
+		if (camdPassedOver)
+			ConfMan.set("music_driver", choice, Common::ConfigManager::kTransientDomain);
+		return;
 	}
 	ConfMan.set("music_driver", driver, Common::ConfigManager::kTransientDomain);
 	// SCI/DGDS get to the Amiga/Mac sample drivers via the AdLib device, and

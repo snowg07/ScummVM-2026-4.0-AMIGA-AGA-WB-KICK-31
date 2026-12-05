@@ -584,8 +584,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 	wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
 	wc.lpszClassName = L"ScummVMAGAConverter";
 	RegisterClassExW(&wc);
+	// the window has to fit above the taskbar: at 150% on a 1080 line screen
+	// it would be 1053 pixels high, so it goes to the top and gets shorter
+	// (the log box takes what is left)
+	int winX = CW_USEDEFAULT, winY = CW_USEDEFAULT, winW = S(720), winH = S(702);
+	RECT work;
+	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0) && winH > work.bottom - work.top) {
+		winH = work.bottom - work.top;
+		if (winW > work.right - work.left)
+			winW = work.right - work.left;
+		winX = work.left + (work.right - work.left - winW) / 2;
+		winY = work.top;
+	}
 	HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, wc.lpszClassName, L"ScummVM-AGA Converter", WS_OVERLAPPEDWINDOW,
-								CW_USEDEFAULT, CW_USEDEFAULT, S(720), S(702), nullptr, nullptr, inst, nullptr);
+								winX, winY, winW, winH, nullptr, nullptr, inst, nullptr);
 	if (argv && argc == 2)
 		setInput(argv[1]);
 	if (argv)

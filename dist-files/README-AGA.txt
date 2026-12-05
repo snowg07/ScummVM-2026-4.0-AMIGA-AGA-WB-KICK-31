@@ -246,6 +246,10 @@ This choice applies only if you have not set a music device in the
 game's options or in the global options. To turn it off, in scummvm.ini,
 section [scummvm]:
   amiga_music_defaults=false
+The PC speaker music of Kyrandia takes about a fifth of the speed on a
+68020 at 14 MHz. For a game without music, add this tool type to its
+"Play" icon (Information... in the Workbench Icons menu):
+  MUSIC_DRIVER=null
 With a 68030/040/060 you can try setting "adlib" as the music device in
 the options.
 
@@ -279,6 +283,8 @@ have PC speaker or PCjr music (Maniac Mansion, Zak McKracken, ...) play
 that. If camd.library is missing, ScummVM stops with "Could not open
 'camd.library'". If the name in MUSIC_DRIVER is not a device ScummVM
 knows, the tool type is ignored.
+The MIDI output cannot be tried under emulation (no camd.library, no
+MIDI device): see STATUS.
 
 
 KEYS
@@ -366,10 +372,10 @@ something within the first two and a half minutes.
                  (Amiga): sound; (DOS floppies): starts; free Italian
                  CD version: starts with Italian subtitles (speech
                  rebuilt by the Converter); Inherit the Earth (Amiga
-                 AGA): graphics; The Legend of Kyrandia: starts.
+                 AGA): graphics; The Legend of Kyrandia: PC speaker music.
   ScummVM-Europe Future Wars and Operation Stealth (Amiga): music;
-                 Gobliiins (Amiga and DOS): sound; Nippon Safes (Amiga
-                 and DOS): starts, language menu including Italian;
+                 Gobliiins (Amiga): music; (DOS): sound; Nippon Safes
+                 (Amiga and DOS): starts, language menu including Italian;
                  Teen Agent: sound; Drascula with the audio tracks: music.
   ScummVM-Misc   Beneath a Steel Sky, Lure of the Temptress: start
                  (AdLib music); DreamWeb, Hugo, Bud Tucker, Soltys,
@@ -387,8 +393,19 @@ immediately.
 With 8 MB, the large games (Kyrandia 3, Simon the Sorcerer 2, the SCI1.1
 games on CD) might not have enough memory: not tested.
 
-Testing on real hardware still has to be done: please report any
-problems, attaching PROGDIR:scummvm.log (start with --debuglevel=1).
+Real MIDI (CAMD): it was given out as a separate test build, and the
+people who tried it on their Amigas reported it working. Since then the
+driver got two changes that have not been run with a MIDI device: the
+notes are switched off and the driver is closed when a game stops with
+an error, and a port named in ENV:DefMidiOut is read correctly. Tested
+here: the tool types written by the Converter, the message when
+camd.library is missing, a mistyped MUSIC_DRIVER. Not tested, for lack
+of game files: the Amiga and Mac versions of the Sierra games, with or
+without CAMD.
+
+All the tests above were made under emulation: please report any problems
+on real hardware, attaching PROGDIR:scummvm.log (start with
+--debuglevel=1).
 
 
 THANKS

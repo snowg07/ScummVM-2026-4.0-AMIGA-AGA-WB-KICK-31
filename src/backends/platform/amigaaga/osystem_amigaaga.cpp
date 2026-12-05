@@ -81,6 +81,9 @@ unsigned long __stack = 384 * 1024;
 
 extern struct ExecBase *SysBase;
 
+// backends/midi/camd.cpp
+void amigaAGACamdAllNotesOff();
+
 namespace {
 
 const char *const kConfigFile = "PROGDIR:scummvm.ini";
@@ -411,6 +414,9 @@ void OSystem_AmigaAGA::fatalError() {
 	delete _graphicsManager;
 	_graphicsManager = nullptr;
 
+	// a MIDI device on CAMD keeps sounding its notes while the requester
+	// is open; the driver itself is closed by its exit handler
+	amigaAGACamdAllNotesOff();
 	if (s_lastErrorMessage[0])
 		showRequester("ScummVM", s_lastErrorMessage);
 

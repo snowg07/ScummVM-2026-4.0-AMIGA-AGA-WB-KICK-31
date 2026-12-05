@@ -11,7 +11,7 @@
  *                    [--variants variants.txt]
  *
  *   ScummVM-AGA-V.lha              the whole drawer with icons, every executable
- *   ScummVM-AGA-V-diskN.adf        base set (ScummVM, ScummVM-v7, docs, sources):
+ *   ScummVM-AGA-V-diskN.adf        base set (ScummVM, ScummVM-v7, docs but NEWS.md, sources):
  *                                  ScummVM-AGA.lha.N on volume ScummVM-AGA-N,
  *                                  Install-ScummVM and a ReadMe on disk 1
  *   ScummVM-AGA-V-<set>-diskN.adf  add-on set per other executable in variants.txt:
@@ -351,8 +351,10 @@ int main(int argc, char **argv) {
 		// 2. base floppies, without the add-on executables and their data
 		{
 			const std::string tmp = joinPath(out, base + ".base.tmp");
+			// NEWS.md, ScummVM's own release notes (190 KB), is only in the
+			// full archive: with it the set needs one more floppy for 30 KB
 			const uint64_t unpacked = writeArchive(pkg, tmp, kFolder,
-				[&](const std::string &rel) { return !addonFiles.count(rel); }, exes, rep);
+				[&](const std::string &rel) { return !addonFiles.count(rel) && rel != "NEWS.md"; }, exes, rep);
 			const Bytes archive = readWholeFile(tmp);
 			removeFile(tmp);
 			DiskSet ds;

@@ -7,7 +7,7 @@ All the engines together don't fit in 8 MB of Fast RAM (the common core alone is
 | Executable | Engines | Games | Size |
 |---|---|---|---|
 | `ScummVM` | SCUMM v0-v6 | Maniac Mansion to Day of the Tentacle and Sam & Max | 3.7 MB |
-| `ScummVM-v7` | SCUMM v0-v7 | the above plus Full Throttle and The Dig | 3.9 MB |
+| `ScummVM-v7` | SCUMM v0-v7 | the above plus Full Throttle and The Dig | 4.0 MB |
 | `ScummVM-Sierra` | sci, agi, dgds | King's Quest, Space Quest, Leisure Suit Larry, Police Quest, Quest for Glory, Laura Bow, EcoQuest (AGI and SCI up to SCI1.1), Rise of the Dragon, Heart of China, Willy Beamish | 4.1 MB |
 | `ScummVM-Fantasy` | kyra, agos, saga, queen | Kyrandia 1-3, Simon the Sorcerer 1-2, Elvira 1-2, Waxworks, Inherit the Earth, Flight of the Amazon Queen | 4.0 MB |
 | `ScummVM-Europe` | gob, parallaction, cine, teenagent, drascula, cruise | Gobliiins 1-3, Ween, Bargon Attack, Future Wars, Operation Stealth, Cruise for a Corpse, Nippon Safes, Teen Agent, Drascula | 4.0 MB |
@@ -18,9 +18,9 @@ All the engines together don't fit in 8 MB of Fast RAM (the common core alone is
 
 Games that need more than 320 pixels, 16-bit color or 3D are out: SCI32 (Gabriel Knight, Phantasmagoria, ...), The Feeble Files, I Have No Mouth, Discworld 2, Broken Sword, The Neverhood, Toonstruck, the Humongous games and The Curse of Monkey Island. Rebel Assault, Lands of Lore and Eye of the Beholder aren't included either.
 
-So far it has only been tested in FS-UAE (A1200, 68020 at 14 MHz, 8 MB Fast, Kickstart 3.1) with 40 free games and demos from scummvm.org. The results are in the STATUS section of [`README-AGA.txt`](dist-files/README-AGA.txt), which is also the user manual.
+The tests were made in FS-UAE (A1200, 68020 at 14 MHz, 8 MB Fast, Kickstart 3.1) with 40 free games and demos from scummvm.org; the MIDI output through CAMD, which an emulator cannot play, was tried by the users of a test build on their Amigas. The results are in the STATUS section of [`README-AGA.txt`](dist-files/README-AGA.txt), which is also the user manual.
 
-The [Converter](converter/README.md) prepares the games on a Windows PC: drop the game's ZIP on it and it finds the game, picks the executable and writes an LHA archive, a standalone LHA with ScummVM included, or an HDF disk for emulators. It also converts the audio tracks and ScummVM Tools audio, extracts the Remastered editions and tells you when a game can't run.
+The [Converter](converter/README.md) prepares the games on a Windows PC: drop the game's ZIP on it and it finds the game, picks the executable and writes an LHA archive, a standalone LHA with ScummVM included, or an HDF disk for emulators. It also converts the audio tracks and ScummVM Tools audio, extracts the Remastered editions, can set a game up for a MIDI device and tells you when a game can't run.
 
 ## Download
 Everything is on the Releases page:
@@ -70,11 +70,11 @@ Releases are published by `.github/workflows/publish-release.yml`: push a branch
 On the host: c2p against a reference, the software IEEE mul/div against the FPU (8 million cases), `memcpy`/`memset` against libc. Under vamos (68020 emulation): the asm c2p, codec37, codec47, costumes (scaled, unscaled, cut by the top or bottom of the screen) and screen copy against the C versions, costume limbs clipped to columns against the same limbs drawn whole; the asm tests were also checked against deliberately broken code. `tools/opcheck.py` checks that the executables contain no FPU, MMU or 040/060 instructions. In FS-UAE: the games listed in README-AGA.txt, the installer from floppies, the Converter's archives and disks started from Workbench.
 
 ## Known limitations
-- No AdLib/MIDI emulation by default, too heavy for a 68020. Speech, effects, WAV tracks, the Paula music of the Amiga versions and iMuse Digital work.
+- No AdLib/MIDI emulation by default, too heavy for a 68020. Speech, effects, WAV tracks, the Paula music of the Amiga versions and iMuse Digital work. With a MIDI interface and `camd.library` the music of the PC games can go to a Roland MT-32 or a General MIDI module (`music_driver=camd`, see README-AGA.txt).
 - No compressed audio: Ogg/MP3/FLAC tracks have to be converted (the Converter or `tools/ogg2wav.sh` do it).
-- Full-screen redraws run at 3-4 fps on a 14 MHz 68020, the Full Throttle and Dig videos at about 5 decoded frames per second.
+- Full-screen redraws run at 3-4 fps on a 14 MHz 68020, the Full Throttle and Dig videos at about 5 decoded frames per second. Day of the Tentacle, Sam & Max and the fan games on that engine skip the drawing of a frame when the machine is behind (`amiga_frame_skip`).
 - The first opening of the ScummVM menu takes about 25 seconds (theme parsing).
-- Not yet tried on real hardware.
+- The tests behind this repository are all under emulation: reports from real hardware are welcome.
 
 ## Thanks
 - The ScummVM team, for ScummVM itself.
