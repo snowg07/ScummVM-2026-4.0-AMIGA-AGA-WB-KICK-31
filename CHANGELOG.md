@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026.4.0-aga10 (not released yet)
+- Full Throttle bike fights: more pictures. The fights and rides play over a full screen video that is built on the frame before, so every frame has to be decoded. A 68020 at 14 MHz decodes and runs about 7.7 frames per second of the 12 the game asks for, and converting a picture to the AGA screen takes about 105 ms more; so far, when behind, 4 frames in 5 were not shown and the fight looked like a slide show (about 1.5 pictures per second). Now, in the fights only, 2 frames in 3 at most go unshown, and a frame that will not be shown is decoded and runs the fight logic but draws nothing on the screen buffer: no copy out of the video decoder, no characters, no bike or status sprites. Measured on a 68020 at 14 MHz with the ride of the demo's mine road: 2.45 pictures per second instead of 1.55, at 7.4 game frames per second instead of 7.7. The other videos are unchanged.
+
 ## 2026.4.0-aga9 (2026-12-10)
 - Mouse pointer in its own colours. Some games give the pointer colours of its own: Simon the Sorcerer draws it with colours 0 and 1 and asks for black and white. These executables ignored that, so the pointer took colours 0 and 1 of the room, often both dark, and in many rooms it could hardly be seen. The screen has one palette of 256 colours, all of them the game's, so each colour of the pointer is now drawn with the nearest colour of that palette: Simon's pointer is white with a black edge again, in the DOS, Windows and Amiga versions. The same applies to the other engines that set the pointer's colours (Future Wars, Cruise for a Corpse, AGI and SCI games, Hugo, Draci); the ones that use the game's colours, SCUMM among them, are unchanged.
 

@@ -927,7 +927,7 @@ index e236be2f..ea0ef303 100644
  	} else {
  		_driver = new MidiDriver_ADLIB_Lure();
 diff --git a/engines/scumm/actor.cpp b/engines/scumm/actor.cpp
-index 7c48e492..28848525 100644
+index 7c48e49..ba7ff2c 100644
 --- a/engines/scumm/actor.cpp
 +++ b/engines/scumm/actor.cpp
 @@ -2184,6 +2184,10 @@ void Actor::hideActor() {
@@ -953,7 +953,7 @@ index 7c48e492..28848525 100644
  		return;
  	}
  
-@@ -2401,6 +2410,19 @@ void ScummEngine::processActors() {
+@@ -2401,6 +2410,24 @@ void ScummEngine::processActors() {
  		}
  	}
  
@@ -962,8 +962,13 @@ index 7c48e492..28848525 100644
 +		// Nothing is drawn in this frame. The animations go on, in the
 +		// order of a frame that is.
 +		for (int k = 0; k < numactors; k++) {
-+			if (_sortedActors[k]->_costume)
++			if (_sortedActors[k]->_costume) {
++				// A Full Throttle fight looks at what drawActorCostume() leaves
++				// behind (an animation is over once nothing is left to draw)
++				if (_game.version >= 7 && isInsaneActive())
++					_sortedActors[k]->_needRedraw = false;
 +				_sortedActors[k]->animateCostume();
++			}
 +		}
 +		return;
 +	}
@@ -973,7 +978,7 @@ index 7c48e492..28848525 100644
  	// Finally draw the now sorted actors
  	Actor **end = _sortedActors + numactors;
  	for (Actor **ac = _sortedActors; ac != end; ++ac) {
-@@ -2443,8 +2465,16 @@ void ScummEngine::processActors() {
+@@ -2443,8 +2470,16 @@ void ScummEngine::processActors() {
  				a->animateCostume();
  				a->drawActorCostume();
  			} else {
@@ -990,7 +995,7 @@ index 7c48e492..28848525 100644
  
  				if (_game.heversion >= 80) {
  					if (VAR_ALWAYS_REDRAW_ACTORS != 0xFF && VAR(VAR_ALWAYS_REDRAW_ACTORS) != 0)
-@@ -2467,6 +2497,10 @@ void ScummEngine::processActors() {
+@@ -2467,6 +2502,10 @@ void ScummEngine::processActors() {
  			}
  		}
  	}
@@ -1001,7 +1006,7 @@ index 7c48e492..28848525 100644
  }
  
  void ScummEngine_v6::processActors() {
-@@ -2534,6 +2568,11 @@ void Actor::drawActorCostume(bool hitTestMode) {
+@@ -2534,6 +2573,11 @@ void Actor::drawActorCostume(bool hitTestMode) {
  
  	BaseCostumeRenderer *bcr = _vm->_costumeRenderer;
  	prepareDrawActorCostume(bcr);
@@ -1013,7 +1018,7 @@ index 7c48e492..28848525 100644
  
  	// If the actor is partially hidden, redraw it next frame.
  	if (bcr->drawCostume(_vm->_virtscr[kMainVirtScreen], _vm->_gdi->_numStrips, this, _drawToBackBuf) & 1) {
-@@ -2547,6 +2586,9 @@ void Actor::drawActorCostume(bool hitTestMode) {
+@@ -2547,6 +2591,9 @@ void Actor::drawActorCostume(bool hitTestMode) {
  		// Record the vertical extent of the drawn actor
  		_top = bcr->_drawTop;
  		_bottom = bcr->_drawBottom;
@@ -1023,7 +1028,7 @@ index 7c48e492..28848525 100644
  	}
  }
  
-@@ -2986,10 +3028,18 @@ void ScummEngine::setActorRedrawFlags() {
+@@ -2986,10 +3033,18 @@ void ScummEngine::setActorRedrawFlags() {
  	// Redraw all actors if a full redraw was requested.
  	// Also redraw all actors in COMI (see bug #1825 for details).
  	if (_fullRedraw || _game.version == 8 || (VAR_ALWAYS_REDRAW_ACTORS != 0xFF && VAR(VAR_ALWAYS_REDRAW_ACTORS) != 0)) {
@@ -1042,7 +1047,7 @@ index 7c48e492..28848525 100644
  		for (int i = 0; i < _gdi->_numStrips; i++) {
  			int strip = _screenStartStrip + i;
  			if (testGfxAnyUsageBits(strip)) {
-@@ -3082,6 +3132,23 @@ void ScummEngine_v70he::setActorRedrawFlags() {
+@@ -3082,6 +3137,23 @@ void ScummEngine_v70he::setActorRedrawFlags() {
  void ScummEngine::resetActorBgs() {
  	for (int i = 0; i < _gdi->_numStrips; i++) {
  		int strip = _screenStartStrip + i;
@@ -1066,7 +1071,7 @@ index 7c48e492..28848525 100644
  		clearGfxUsageBit(strip, USAGE_BIT_DIRTY);
  		clearGfxUsageBit(strip, USAGE_BIT_RESTORED);
  
-@@ -3093,6 +3160,7 @@ void ScummEngine::resetActorBgs() {
+@@ -3093,6 +3165,7 @@ void ScummEngine::resetActorBgs() {
  					_gdi->resetBackground(_actors[j]->_top, _actors[j]->_bottom, i);
  			}
  		}
@@ -2084,6 +2089,54 @@ index b78115c7..ea9dd1b9 100644
  		} else {
  			srcBuf_ptr = srcBuf;
  			if (inFrameCount) {
+diff --git a/engines/scumm/insane/insane.cpp b/engines/scumm/insane/insane.cpp
+index 415baca..187e2ed 100644
+--- a/engines/scumm/insane/insane.cpp
++++ b/engines/scumm/insane/insane.cpp
+@@ -1290,6 +1290,10 @@ void Insane::smlayer_soundSetPriority(int32 soundId, int32 priority) {
+ void Insane::smlayer_drawSomething(byte *renderBitmap, int32 codecparam,
+ 			   int32 x, int32 y, int32 arg_10, NutRenderer *nutfile,
+ 			   int32 c, int32 arg_1C, int32 arg_20) {
++#ifdef AMIGAAGA
++	if (_player->_amigaHideFrame)
++		return;
++#endif
+ 	nutfile->drawFrame(renderBitmap, c, x, y, codecparam); // codecparam appears to be pitch
+ }
+ 
+@@ -1302,6 +1306,10 @@ void Insane::smlayer_overrideDrawActorAt(byte *arg_0, byte arg_4, byte arg_8) {
+ void Insane::smlayer_showStatusMsg(int32 arg_0, byte *renderBitmap, int32 codecparam,
+ 					   int32 pos_x, int32 pos_y, int32 arg_14, int32 arg_18,
+ 					   int32 flags, const char *formatString, const char *strng) {
++#ifdef AMIGAAGA
++	if (_player->_amigaHideFrame)
++		return;
++#endif
+ 	SmushFont *sf = _player->getFont(0);
+ 	int color = 1;
+ 	char *str = NULL, *string;
+diff --git a/engines/scumm/insane/insane_scenes.cpp b/engines/scumm/insane/insane_scenes.cpp
+index 2b2d5d9..b84d272 100644
+--- a/engines/scumm/insane/insane_scenes.cpp
++++ b/engines/scumm/insane/insane_scenes.cpp
+@@ -994,8 +994,16 @@ void Insane::procPostRendering(byte *renderBitmap, int32 codecparam, int32 setup
+ 	if (_isBenCut)
+ 		smlayer_drawSomething(renderBitmap, codecparam, 89, 56, 1, _smush_bencutNut, 0, 0, 0);
+ 
+-	if (!_keyboardDisable)
++	if (!_keyboardDisable) {
++#ifdef AMIGAAGA
++		// a frame that won't be shown: the actors only animate
++		_vm->_amigaSkipFrame = _player->_amigaHideFrame;
++		_vm->processActors();
++		_vm->_amigaSkipFrame = false;
++#else
+ 		_vm->processActors();
++#endif
++	}
+ 
+ 	if (needMore)
+ 		postCaseMore(renderBitmap, codecparam, setupsan12, setupsan13, curFrame, maxFrame);
 diff --git a/engines/scumm/module.mk b/engines/scumm/module.mk
 index b0f7e3eb..7d0e30d9 100644
 --- a/engines/scumm/module.mk
@@ -2850,7 +2903,7 @@ index 73fb7523..34f054f5 100644
  
  } // End of namespace Scumm
 diff --git a/engines/scumm/smush/smush_player.cpp b/engines/scumm/smush/smush_player.cpp
-index 1c646316..2d2b126c 100644
+index 1c64631..f69e6ea 100644
 --- a/engines/scumm/smush/smush_player.cpp
 +++ b/engines/scumm/smush/smush_player.cpp
 @@ -41,6 +41,10 @@
@@ -2876,11 +2929,19 @@ index 1c646316..2d2b126c 100644
  	_compressedFileMode = false;
  	_width = 0;
  	_height = 0;
-@@ -375,7 +384,34 @@ bool SmushPlayer::isFastForwardingCurrentFrame() const {
+@@ -375,7 +384,42 @@ bool SmushPlayer::isFastForwardingCurrentFrame() const {
  		_frame < _fastForwardToFrame);
  }
  
 +#ifdef AMIGAAGA
++// A 68020 often can't even decode in real time. More skipping won't catch
++// up, it just makes a slide show, so show 1 frame in 5 at least. In the Full
++// Throttle bike fights 1 in 3: there the hidden frames cost a lot less (see
++// _amigaHideFrame) and the player has to see what is coming.
++int SmushPlayer::amigaMaxSkipped() const {
++	return _insanity ? 2 : 4;
++}
++
 +void SmushPlayer::ensureDst() {
 +	if (_frameSrc) {
 +		memcpy(_frameDst, _frameSrc, _frameSrcSize);
@@ -2911,7 +2972,7 @@ index 1c646316..2d2b126c 100644
  	_vm->_smushVideoShouldFinish = true;
  
  	for (int i = 0; i < 5; i++) {
-@@ -431,6 +467,7 @@ void SmushPlayer::handleFetch(int32 subSize, Common::SeekableReadStream &b) {
+@@ -431,6 +475,7 @@ void SmushPlayer::handleFetch(int32 subSize, Common::SeekableReadStream &b) {
  		return;
  
  	if (_frameBuffer != nullptr) {
@@ -2919,7 +2980,7 @@ index 1c646316..2d2b126c 100644
  		memcpy(_dst, _frameBuffer, _width * _height);
  	}
  }
-@@ -452,6 +489,7 @@ void SmushPlayer::handleIACT(int32 subSize, Common::SeekableReadStream &b) {
+@@ -452,6 +497,7 @@ void SmushPlayer::handleIACT(int32 subSize, Common::SeekableReadStream &b) {
  	bool isAudioIACT = (code == 8) && (flags == 46);
  
  	if (!isAudioIACT || shouldRouteAllIACTs()) {
@@ -2927,7 +2988,7 @@ index 1c646316..2d2b126c 100644
  		_vm->_insane->procIACT(_dst, 0, 0, 0, b, subSize - 8, 0, code, flags, unknown, userId);
  		return;
  	}
-@@ -747,6 +785,35 @@ void SmushPlayer::handleTextResource(uint32 subType, int32 subSize, Common::Seek
+@@ -747,6 +793,35 @@ void SmushPlayer::handleTextResource(uint32 subType, int32 subSize, Common::Seek
  	// bit 7 - skip ^ codes (COMI)     0x80        (should be irrelevant for Smush, we strip these commands anyway)
  	// bit 8 - no vertical fix (COMI)  0x100       (COMI handles this in the printing method, but I haven't seen a case where it is used)
  
@@ -2963,7 +3024,7 @@ index 1c646316..2d2b126c 100644
  	if (handleGameTextRendering(str, fontId, color, pos_x, pos_y, left, top, width, height, flg)) {
  		// Handled by game-specific renderer
  	} else {
-@@ -917,6 +984,14 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+@@ -917,6 +992,30 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
  		adjustedSrc += READ_LE_UINT16(adjustedSrc) + 2;
  	}
  
@@ -2973,12 +3034,28 @@ index 1c646316..2d2b126c 100644
 +		!_insanity && _dst != _specialBuffer && pitch == _width;
 +	if (!lazyCodec)
 +		ensureDst();
++	// A fight frame that won't be shown: codec 37/47 still decode into their
++	// own buffers (the next frame is built on them), but the 64 KB copy to
++	// _dst and the small sprites drawn on it are left out. The next frame
++	// that is shown copies a whole new picture to _dst anyway.
++	if (_amigaHideFrame && !_storeFrame) {
++		if (codec == SMUSH_CODEC_DELTA_BLOCKS && _deltaBlocksCodec && _deltaBlocksCodec->frameSize() == _width * _height) {
++			_deltaBlocksCodec->decode(nullptr, src);
++			return;
++		}
++		if (codec == SMUSH_CODEC_DELTA_GLYPHS && _deltaGlyphsCodec && _deltaGlyphsCodec->frameSize() == _width * _height) {
++			_deltaGlyphsCodec->decode(nullptr, src);
++			return;
++		}
++		if (codec == SMUSH_CODEC_RLE || codec == SMUSH_CODEC_RLE_ALT || codec == SMUSH_CODEC_UNCOMPRESSED)
++			return;
++	}
 +#endif
 +
  	// Try game-specific codec handler first (pass adjustedSrc for row-skip-aware codecs)
  	if (!handleGameCodecDecode(codec, adjustedSrc, left, top, width, height, pitch, dataSize, ra1Param, ra1Parm2)) {
  		// Standard SCUMM codec dispatch
-@@ -930,14 +1005,45 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+@@ -930,14 +1029,45 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
  		case SMUSH_CODEC_DELTA_BLOCKS:
  			if (!_deltaBlocksCodec)
  				_deltaBlocksCodec = new SmushDeltaBlocksDecoder(origWidth, origHeight);
@@ -3024,7 +3101,7 @@ index 1c646316..2d2b126c 100644
  			break;
  		case SMUSH_CODEC_UNCOMPRESSED:
  			smushDecodeUncompressed(_dst, src, left, top, width, height, pitch);
-@@ -958,7 +1064,11 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+@@ -958,7 +1088,11 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
  		if (_frameBuffer == nullptr) {
  			_frameBuffer = (byte *)malloc(_width * _height);
  		}
@@ -3036,7 +3113,7 @@ index 1c646316..2d2b126c 100644
  		_storeFrame = false;
  	}
  }
-@@ -1034,6 +1144,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
+@@ -1034,6 +1168,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
  	handleGameFrameStart();
  
  	if (_insanity) {
@@ -3044,7 +3121,7 @@ index 1c646316..2d2b126c 100644
  		_vm->_insane->procPreRendering(_dst);
  	}
  
-@@ -1122,6 +1233,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
+@@ -1122,6 +1257,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
  	}
  
  	if (_insanity) {
@@ -3052,7 +3129,7 @@ index 1c646316..2d2b126c 100644
  		_vm->_insane->procPostRendering(_dst, 0, 0, 0, _frame, _nbframes-1);
  	}
  
-@@ -1464,6 +1576,9 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1464,6 +1600,9 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  	}
  
  	int skipped = 0;
@@ -3062,7 +3139,7 @@ index 1c646316..2d2b126c 100644
  
  	for (;;) {
  		bool skipFrame = false;
-@@ -1500,7 +1615,7 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1500,11 +1639,18 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  			}
  
  			if (elapsed >= ((_frame - _startFrame) * 1000) / _speed) {
@@ -3071,7 +3148,18 @@ index 1c646316..2d2b126c 100644
  					skipFrame = true;
  				else
  					skipFrame = false;
-@@ -1549,10 +1664,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
++#ifdef AMIGAAGA
++				// known now, before the frame is decoded (see below)
++				_amigaHideFrame = _insanity && skipFrame && skipped < amigaMaxSkipped();
+ 				timerCallback();
++				_amigaHideFrame = false;
++#else
++				timerCallback();
++#endif
+ 			}
+ 
+ 			_vm->scummLoop_handleSound();
+@@ -1549,10 +1695,19 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  
  				_palDirtyMax = -1;
  				_palDirtyMin = 256;
@@ -3082,9 +3170,7 @@ index 1c646316..2d2b126c 100644
 +#endif
  			}
 +#ifdef AMIGAAGA
-+			// A 68020 often can't even decode in real time. More skipping won't
-+			// catch up, it just makes a slide show, so show 1 frame in 5 at least.
-+			const int maxSkipped = 4;
++			const int maxSkipped = amigaMaxSkipped();
 +#else
 +			const int maxSkipped = 10;
 +#endif
@@ -3094,7 +3180,7 @@ index 1c646316..2d2b126c 100644
  					skipFrame = false;
  					skipped = 0;
  				}
-@@ -1568,12 +1694,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1568,12 +1723,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  
  					frameWidth = MIN(_width, _vm->_screenWidth);
  					frameHeight = MIN(_height, _vm->_screenHeight);
@@ -3116,7 +3202,7 @@ index 1c646316..2d2b126c 100644
  				}
  			}
  		}
-@@ -1598,9 +1733,36 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1598,10 +1762,37 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  			_vm->_system->updateScreen();
  		}
  
@@ -3141,19 +3227,20 @@ index 1c646316..2d2b126c 100644
  		if (!fastForwarding)
  			_vm->_system->delayMillis(10);
 +#endif
-+	}
-+
+ 	}
+ 
 +#ifdef AMIGAAGA
 +	{
 +		const uint32 ms = _vm->_system->getMillis() - _pauseTime - _startTime;
 +		amigaAGATrace("SMUSH %s: %d frames decoded, %d shown in %u ms (%d fps nominal)",
 +					  filename, _frame - _startFrame, amigaShown, (unsigned)ms, _speed);
- 	}
++	}
 +#endif
- 
++
  	release();
  
-@@ -1642,10 +1804,20 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
+ 	// Reset mouse state
+@@ -1642,10 +1833,20 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
  	for (int i = 0; i < SMUSH_MAX_TRACKS; i++) {
  		_smushTrackVols[i] = 127;
  		_smushTrackFlags[i] = 1;
@@ -3174,7 +3261,7 @@ index 1c646316..2d2b126c 100644
  	_smushAudioInitialized = true;
  	_smushAudioCallbackEnabled = true;
  
-@@ -1659,8 +1831,8 @@ void SmushPlayer::terminateAudio() {
+@@ -1659,8 +1860,8 @@ void SmushPlayer::terminateAudio() {
  	}
  
  	for (int i = 0; i < _smushNumTracks; i++) {
@@ -3185,7 +3272,7 @@ index 1c646316..2d2b126c 100644
  	}
  	_smushNumTracks = 0;
  }
-@@ -1688,11 +1860,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
+@@ -1688,11 +1889,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
  	_smushTracks[id].subChunkPtr = nullptr;
  	_smushTracks[id].dataSize = 0;
  
@@ -3199,7 +3286,7 @@ index 1c646316..2d2b126c 100644
  	if (!_smushTracks[id].blockPtr)
  		return -1;
  
-@@ -2132,15 +2304,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
+@@ -2132,15 +2333,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
  			_smushDispatch[i].state = _smushTracks[i].state;
  		}
  
@@ -3223,7 +3310,7 @@ index 1c646316..2d2b126c 100644
  				if (_gainReductionMultiplier > 256)
  					_gainReductionMultiplier = 256;
  			}
-@@ -2161,7 +2339,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2161,7 +2368,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			buf = _smushDispatch[idx].headerPtr;
  			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
  			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
@@ -3236,7 +3323,7 @@ index 1c646316..2d2b126c 100644
  			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
  			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
  				chunk = _smushTracks[idx].availableSize - _smushTracks[idx].dataSize - _smushDispatch[idx].audioRemaining + 15000;
-@@ -2273,7 +2456,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2273,7 +2485,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			buf = _smushDispatch[idx].headerPtr;
  			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
  			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
@@ -3249,7 +3336,7 @@ index 1c646316..2d2b126c 100644
  
  			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
  			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
-@@ -2303,7 +2491,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2303,7 +2520,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			if (_smushDispatch[idx].currentOffset > _smushDispatch[idx].audioLength)
  				_smushDispatch[idx].currentOffset = _smushDispatch[idx].audioLength;
  
@@ -3262,7 +3349,7 @@ index 1c646316..2d2b126c 100644
  
  			_smushDispatch[idx].audioLength -= _smushDispatch[idx].currentOffset;
  			_smushDispatch[idx].elapsedAudio += _smushDispatch[idx].currentOffset;
-@@ -2350,6 +2543,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
+@@ -2350,6 +2572,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
  
  	if (mixFeedSize == 2 * mixInFrameCount) {
  		is11025Hz = true;
@@ -3274,7 +3361,7 @@ index 1c646316..2d2b126c 100644
  		return;
  	}
 diff --git a/engines/scumm/smush/smush_player.h b/engines/scumm/smush/smush_player.h
-index 0889ae37..1e2e96a8 100644
+index 0889ae3..772ea0d 100644
 --- a/engines/scumm/smush/smush_player.h
 +++ b/engines/scumm/smush/smush_player.h
 @@ -24,6 +24,8 @@
@@ -3286,7 +3373,7 @@ index 0889ae37..1e2e96a8 100644
  #include "common/rect.h"
  #include "scumm/charset_v7.h"
  
-@@ -223,6 +225,24 @@ private:
+@@ -223,6 +225,28 @@ private:
  	bool _endOfFile;
  
  	byte *_dst;
@@ -3298,6 +3385,10 @@ index 0889ae37..1e2e96a8 100644
 +	byte *_frameDst;
 +	int32 _frameSrcSize;
 +	void ensureDst();
++	int amigaMaxSkipped() const;
++	// Full Throttle bike fights: this frame won't be shown. It is still
++	// decoded and the fight logic runs, but nothing is drawn on it.
++	bool _amigaHideFrame = false;
 +	// subtitles queued until the frame is copied out
 +	struct DeferredText {
 +		Common::String str;
