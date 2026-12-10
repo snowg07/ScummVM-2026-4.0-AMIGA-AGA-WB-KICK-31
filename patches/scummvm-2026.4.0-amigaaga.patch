@@ -1483,6 +1483,164 @@ index 2ee3dcf9..c0a35fcd 100644
  
  private:
  	// helper functions to be called from paintCelByleRLECommon
+diff --git a/engines/scumm/bomp.cpp b/engines/scumm/bomp.cpp
+index 3193055..3fd7d4a 100644
+--- a/engines/scumm/bomp.cpp
++++ b/engines/scumm/bomp.cpp
+@@ -110,6 +110,144 @@ void bompDecodeLineReverse(byte *dst, const byte *src, int len) {
+ 	}
+ }
+ 
++#ifdef AMIGAAGA
++// Run once per line of every BOMP or MajMin limb (the bikes and the
++// fighters of Full Throttle). A mask byte of 0 hides nothing, and four
++// transparent pixels in a row draw nothing: those are skipped whole.
++// The 68020 reads and writes longs at any address.
++static inline uint32 amigaBompRepeat(byte b) {
++	return b * 0x01010101u;
++}
++
++// no byte of v is 0
++static inline bool amigaBompNoZeroByte(uint32 v) {
++	return ((v - 0x01010101u) & ~v & 0x80808080u) == 0;
++}
++
++void bompApplyMask(byte *line_buffer, byte *mask, byte maskbit, int32 size, byte transparency) {
++	while (size > 0) {
++		if (!maskbit) {	// (never passed in) one pixel, no mask bit for it
++			line_buffer++;
++			size--;
++			mask++;
++			maskbit = 128;
++			continue;
++		}
++		// pixels left in this mask byte: maskbit down to bit 0
++		int32 n = 8;
++		while (!(maskbit & 0x80) ) {
++			maskbit <<= 1;
++			n--;
++		}
++		maskbit >>= 8 - n;
++		if (n > size)
++			n = size;
++		const byte m = *mask++;
++		if (m) {
++			byte bit = maskbit;
++			for (int32 i = 0; i < n; i++, bit >>= 1) {
++				if (m & bit)
++					line_buffer[i] = transparency;
++			}
++		}
++		line_buffer += n;
++		size -= n;
++		maskbit = 128;
++	}
++}
++
++void bompApplyShadow(int shadowMode, const byte *shadowPalette, const byte *line_buffer, byte *dst, int32 size, byte transparency, bool HE7Check) {
++	assert(size > 0);
++	switch (shadowMode) {
++	case 0:
++		bompApplyShadow0(shadowPalette, line_buffer, dst, size, transparency, HE7Check);
++		break;
++	case 1:
++		bompApplyShadow1(shadowPalette, line_buffer, dst, size, transparency);
++		break;
++	case 3:
++		bompApplyShadow3(shadowPalette, line_buffer, dst, size, transparency);
++		break;
++	default:
++		error("Unknown shadow mode %d", shadowMode);
++	}
++}
++
++void bompApplyShadow0(const byte *shadowPalette, const byte *line_buffer, byte *dst, int32 size, byte transparency, bool HE7Check) {
++	const uint32 clear = amigaBompRepeat(transparency);
++	while (size >= 4) {
++		const uint32 v = READ_UINT32(line_buffer);
++		const uint32 x = v ^ clear;
++		if (x) {
++			if (!HE7Check && amigaBompNoZeroByte(x)) {
++				WRITE_UINT32(dst, v);
++			} else {
++				for (int i = 0; i < 4; i++) {
++					const byte tmp = line_buffer[i];
++					if (tmp != transparency)
++						dst[i] = HE7Check ? shadowPalette[tmp] : tmp;
++				}
++			}
++		}
++		line_buffer += 4;
++		dst += 4;
++		size -= 4;
++	}
++	while (size-- > 0) {
++		byte tmp = *line_buffer++;
++		if (tmp != transparency) {
++			if (HE7Check)
++				*dst = shadowPalette[tmp];
++			else
++				*dst = tmp;
++		}
++		dst++;
++	}
++}
++
++void bompApplyShadow1(const byte *shadowPalette, const byte *line_buffer, byte *dst, int32 size, byte transparency) {
++	const uint32 clear = amigaBompRepeat(transparency);
++	while (size > 0) {
++		if (size >= 4 && READ_UINT32(line_buffer) == clear) {
++			line_buffer += 4;
++			dst += 4;
++			size -= 4;
++			continue;
++		}
++		byte tmp = *line_buffer++;
++		if (tmp != transparency) {
++			if (tmp == 13) {
++				tmp = shadowPalette[*dst];
++			}
++			*dst = tmp;
++		}
++		dst++;
++		size--;
++	}
++}
++
++void bompApplyShadow3(const byte *shadowPalette, const byte *line_buffer, byte *dst, int32 size, byte transparency) {
++	const uint32 clear = amigaBompRepeat(transparency);
++	while (size > 0) {
++		if (size >= 4 && READ_UINT32(line_buffer) == clear) {
++			line_buffer += 4;
++			dst += 4;
++			size -= 4;
++			continue;
++		}
++		byte tmp = *line_buffer++;
++		if (tmp != transparency) {
++			if (tmp < 8) {
++				tmp = shadowPalette[*dst + (tmp << 8)];
++			}
++			*dst = tmp;
++		}
++		dst++;
++		size--;
++	}
++}
++
++#else
+ void bompApplyMask(byte *line_buffer, byte *mask, byte maskbit, int32 size, byte transparency) {
+ 	while (1) {
+ 		do {
+@@ -181,6 +319,8 @@ void bompApplyShadow3(const byte *shadowPalette, const byte *line_buffer, byte *
+ 	}
+ }
+ 
++#endif
++
+ void bompApplyActorPalette(uint16 *actorPalette, byte *line_buffer, int32 size) {
+ 	actorPalette[255] = 255;
+ 	while (size-- > 0) {
 diff --git a/engines/scumm/costume.cpp b/engines/scumm/costume.cpp
 index aab00a03..d9baeb12 100644
 --- a/engines/scumm/costume.cpp
@@ -2903,7 +3061,7 @@ index 73fb7523..34f054f5 100644
  
  } // End of namespace Scumm
 diff --git a/engines/scumm/smush/smush_player.cpp b/engines/scumm/smush/smush_player.cpp
-index 1c64631..f69e6ea 100644
+index 1c64631..f0af25d 100644
 --- a/engines/scumm/smush/smush_player.cpp
 +++ b/engines/scumm/smush/smush_player.cpp
 @@ -41,6 +41,10 @@
@@ -2929,7 +3087,19 @@ index 1c64631..f69e6ea 100644
  	_compressedFileMode = false;
  	_width = 0;
  	_height = 0;
-@@ -375,7 +384,42 @@ bool SmushPlayer::isFastForwardingCurrentFrame() const {
+@@ -316,6 +325,11 @@ SmushPlayer::~SmushPlayer() {
+ 	_frameBuffer = nullptr;
+ 	free(_specialBuffer);
+ 	_specialBuffer = nullptr;
++#ifdef AMIGAAGA
++	free(_amigaHeldBg);
++	_amigaHeldBg = nullptr;
++	_amigaHeldSize = 0;
++#endif
+ 	free(_storedFobjData);
+ 	_storedFobjData = nullptr;
+ 	free(_lastFobjData);
+@@ -375,7 +389,64 @@ bool SmushPlayer::isFastForwardingCurrentFrame() const {
  		_frame < _fastForwardToFrame);
  }
  
@@ -2939,7 +3109,29 @@ index 1c64631..f69e6ea 100644
 +// Throttle bike fights 1 in 3: there the hidden frames cost a lot less (see
 +// _amigaHideFrame) and the player has to see what is coming.
 +int SmushPlayer::amigaMaxSkipped() const {
-+	return _insanity ? 2 : 4;
++	return _insanity ? _amigaFightSkip : 4;
++}
++
++// The background of a shown fight frame: the fresh one every _amigaHoldFrames
++// frames, the held one in between.
++void SmushPlayer::amigaShowHeldBackground(const byte *fresh) {
++	const int32 size = _width * _height;
++	if (_amigaHeldSize != size) {
++		free(_amigaHeldBg);
++		_amigaHeldBg = (byte *)malloc(size);
++		_amigaHeldSize = _amigaHeldBg ? size : 0;
++		_amigaHoldAge = _amigaHoldFrames;
++	}
++	if (!_amigaHeldBg) {
++		memcpy(_dst, fresh, size);
++		return;
++	}
++	if (_amigaHoldAge >= _amigaHoldFrames) {
++		memcpy(_amigaHeldBg, fresh, size);
++		_amigaHoldAge = 0;
++	}
++	_amigaHoldAge++;
++	memcpy(_dst, _amigaHeldBg, size);
 +}
 +
 +void SmushPlayer::ensureDst() {
@@ -2972,7 +3164,7 @@ index 1c64631..f69e6ea 100644
  	_vm->_smushVideoShouldFinish = true;
  
  	for (int i = 0; i < 5; i++) {
-@@ -431,6 +475,7 @@ void SmushPlayer::handleFetch(int32 subSize, Common::SeekableReadStream &b) {
+@@ -431,6 +502,7 @@ void SmushPlayer::handleFetch(int32 subSize, Common::SeekableReadStream &b) {
  		return;
  
  	if (_frameBuffer != nullptr) {
@@ -2980,7 +3172,7 @@ index 1c64631..f69e6ea 100644
  		memcpy(_dst, _frameBuffer, _width * _height);
  	}
  }
-@@ -452,6 +497,7 @@ void SmushPlayer::handleIACT(int32 subSize, Common::SeekableReadStream &b) {
+@@ -452,6 +524,7 @@ void SmushPlayer::handleIACT(int32 subSize, Common::SeekableReadStream &b) {
  	bool isAudioIACT = (code == 8) && (flags == 46);
  
  	if (!isAudioIACT || shouldRouteAllIACTs()) {
@@ -2988,7 +3180,7 @@ index 1c64631..f69e6ea 100644
  		_vm->_insane->procIACT(_dst, 0, 0, 0, b, subSize - 8, 0, code, flags, unknown, userId);
  		return;
  	}
-@@ -747,6 +793,35 @@ void SmushPlayer::handleTextResource(uint32 subType, int32 subSize, Common::Seek
+@@ -747,6 +820,35 @@ void SmushPlayer::handleTextResource(uint32 subType, int32 subSize, Common::Seek
  	// bit 7 - skip ^ codes (COMI)     0x80        (should be irrelevant for Smush, we strip these commands anyway)
  	// bit 8 - no vertical fix (COMI)  0x100       (COMI handles this in the printing method, but I haven't seen a case where it is used)
  
@@ -3024,7 +3216,7 @@ index 1c64631..f69e6ea 100644
  	if (handleGameTextRendering(str, fontId, color, pos_x, pos_y, left, top, width, height, flg)) {
  		// Handled by game-specific renderer
  	} else {
-@@ -917,6 +992,30 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+@@ -917,6 +1019,44 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
  		adjustedSrc += READ_LE_UINT16(adjustedSrc) + 2;
  	}
  
@@ -3050,12 +3242,26 @@ index 1c64631..f69e6ea 100644
 +		if (codec == SMUSH_CODEC_RLE || codec == SMUSH_CODEC_RLE_ALT || codec == SMUSH_CODEC_UNCOMPRESSED)
 +			return;
 +	}
++	// A fight frame that is shown, with the background held (see
++	// amigaShowHeldBackground()). The codecs still decode every frame.
++	if (_insanity && _amigaHoldFrames > 1 && !_storeFrame && pitch == _width && _dst != _specialBuffer) {
++		if (codec == SMUSH_CODEC_DELTA_BLOCKS && _deltaBlocksCodec && _deltaBlocksCodec->frameSize() == _width * _height) {
++			_deltaBlocksCodec->decode(nullptr, src);
++			amigaShowHeldBackground(_deltaBlocksCodec->lastFrame());
++			return;
++		}
++		if (codec == SMUSH_CODEC_DELTA_GLYPHS && _deltaGlyphsCodec && _deltaGlyphsCodec->frameSize() == _width * _height) {
++			_deltaGlyphsCodec->decode(nullptr, src);
++			amigaShowHeldBackground(_deltaGlyphsCodec->lastFrame());
++			return;
++		}
++	}
 +#endif
 +
  	// Try game-specific codec handler first (pass adjustedSrc for row-skip-aware codecs)
  	if (!handleGameCodecDecode(codec, adjustedSrc, left, top, width, height, pitch, dataSize, ra1Param, ra1Parm2)) {
  		// Standard SCUMM codec dispatch
-@@ -930,14 +1029,45 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+@@ -930,14 +1070,45 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
  		case SMUSH_CODEC_DELTA_BLOCKS:
  			if (!_deltaBlocksCodec)
  				_deltaBlocksCodec = new SmushDeltaBlocksDecoder(origWidth, origHeight);
@@ -3101,7 +3307,7 @@ index 1c64631..f69e6ea 100644
  			break;
  		case SMUSH_CODEC_UNCOMPRESSED:
  			smushDecodeUncompressed(_dst, src, left, top, width, height, pitch);
-@@ -958,7 +1088,11 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
+@@ -958,7 +1129,11 @@ void SmushPlayer::decodeFrameObject(int codec, const uint8 *src, int left, int t
  		if (_frameBuffer == nullptr) {
  			_frameBuffer = (byte *)malloc(_width * _height);
  		}
@@ -3113,7 +3319,7 @@ index 1c64631..f69e6ea 100644
  		_storeFrame = false;
  	}
  }
-@@ -1034,6 +1168,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
+@@ -1034,6 +1209,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
  	handleGameFrameStart();
  
  	if (_insanity) {
@@ -3121,7 +3327,7 @@ index 1c64631..f69e6ea 100644
  		_vm->_insane->procPreRendering(_dst);
  	}
  
-@@ -1122,6 +1257,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
+@@ -1122,6 +1298,7 @@ void SmushPlayer::handleFrame(int32 frameSize, Common::SeekableReadStream &b) {
  	}
  
  	if (_insanity) {
@@ -3129,7 +3335,21 @@ index 1c64631..f69e6ea 100644
  		_vm->_insane->procPostRendering(_dst, 0, 0, 0, _frame, _nbframes-1);
  	}
  
-@@ -1464,6 +1600,9 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1440,6 +1617,13 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 
+ 	setupAnim(filename);
+ 	init(speed);
++#ifdef AMIGAAGA
++	if (_insanity) {
++		_amigaHoldFrames = ConfMan.hasKey("amiga_fight_hold") ? CLIP(ConfMan.getInt("amiga_fight_hold"), 1, 8) : 1;
++		_amigaFightSkip = ConfMan.hasKey("amiga_fight_skip") ? CLIP(ConfMan.getInt("amiga_fight_skip"), 0, 4) : 2;
++		_amigaHoldAge = _amigaHoldFrames;	// a new video starts with its own picture
++	}
++#endif
+ 	// Callers configure RA1 pre-roll before play(); preserve that target across
+ 	// init() so the playback loop can rebuild state up to the requested frame.
+ 	_fastForwardFromFrame = fastForwardFromFrame;
+@@ -1464,6 +1648,9 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  	}
  
  	int skipped = 0;
@@ -3139,7 +3359,7 @@ index 1c64631..f69e6ea 100644
  
  	for (;;) {
  		bool skipFrame = false;
-@@ -1500,11 +1639,18 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1500,11 +1687,18 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  			}
  
  			if (elapsed >= ((_frame - _startFrame) * 1000) / _speed) {
@@ -3151,15 +3371,15 @@ index 1c64631..f69e6ea 100644
 +#ifdef AMIGAAGA
 +				// known now, before the frame is decoded (see below)
 +				_amigaHideFrame = _insanity && skipFrame && skipped < amigaMaxSkipped();
- 				timerCallback();
++				timerCallback();
 +				_amigaHideFrame = false;
 +#else
-+				timerCallback();
+ 				timerCallback();
 +#endif
  			}
  
  			_vm->scummLoop_handleSound();
-@@ -1549,10 +1695,19 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1549,10 +1743,19 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  
  				_palDirtyMax = -1;
  				_palDirtyMin = 256;
@@ -3180,7 +3400,7 @@ index 1c64631..f69e6ea 100644
  					skipFrame = false;
  					skipped = 0;
  				}
-@@ -1568,12 +1723,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1568,12 +1771,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  
  					frameWidth = MIN(_width, _vm->_screenWidth);
  					frameHeight = MIN(_height, _vm->_screenHeight);
@@ -3202,7 +3422,7 @@ index 1c64631..f69e6ea 100644
  				}
  			}
  		}
-@@ -1598,10 +1762,37 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1598,9 +1810,36 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  			_vm->_system->updateScreen();
  		}
  
@@ -3227,20 +3447,19 @@ index 1c64631..f69e6ea 100644
  		if (!fastForwarding)
  			_vm->_system->delayMillis(10);
 +#endif
- 	}
- 
++	}
++
 +#ifdef AMIGAAGA
 +	{
 +		const uint32 ms = _vm->_system->getMillis() - _pauseTime - _startTime;
 +		amigaAGATrace("SMUSH %s: %d frames decoded, %d shown in %u ms (%d fps nominal)",
 +					  filename, _frame - _startFrame, amigaShown, (unsigned)ms, _speed);
-+	}
+ 	}
 +#endif
-+
+ 
  	release();
  
- 	// Reset mouse state
-@@ -1642,10 +1833,20 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
+@@ -1642,10 +1881,20 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
  	for (int i = 0; i < SMUSH_MAX_TRACKS; i++) {
  		_smushTrackVols[i] = 127;
  		_smushTrackFlags[i] = 1;
@@ -3261,7 +3480,7 @@ index 1c64631..f69e6ea 100644
  	_smushAudioInitialized = true;
  	_smushAudioCallbackEnabled = true;
  
-@@ -1659,8 +1860,8 @@ void SmushPlayer::terminateAudio() {
+@@ -1659,8 +1908,8 @@ void SmushPlayer::terminateAudio() {
  	}
  
  	for (int i = 0; i < _smushNumTracks; i++) {
@@ -3272,7 +3491,7 @@ index 1c64631..f69e6ea 100644
  	}
  	_smushNumTracks = 0;
  }
-@@ -1688,11 +1889,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
+@@ -1688,11 +1937,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
  	_smushTracks[id].subChunkPtr = nullptr;
  	_smushTracks[id].dataSize = 0;
  
@@ -3286,7 +3505,7 @@ index 1c64631..f69e6ea 100644
  	if (!_smushTracks[id].blockPtr)
  		return -1;
  
-@@ -2132,15 +2333,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
+@@ -2132,15 +2381,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
  			_smushDispatch[i].state = _smushTracks[i].state;
  		}
  
@@ -3310,7 +3529,7 @@ index 1c64631..f69e6ea 100644
  				if (_gainReductionMultiplier > 256)
  					_gainReductionMultiplier = 256;
  			}
-@@ -2161,7 +2368,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2161,7 +2416,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			buf = _smushDispatch[idx].headerPtr;
  			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
  			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
@@ -3323,7 +3542,7 @@ index 1c64631..f69e6ea 100644
  			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
  			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
  				chunk = _smushTracks[idx].availableSize - _smushTracks[idx].dataSize - _smushDispatch[idx].audioRemaining + 15000;
-@@ -2273,7 +2485,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2273,7 +2533,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			buf = _smushDispatch[idx].headerPtr;
  			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
  			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
@@ -3336,7 +3555,7 @@ index 1c64631..f69e6ea 100644
  
  			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
  			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
-@@ -2303,7 +2520,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2303,7 +2568,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			if (_smushDispatch[idx].currentOffset > _smushDispatch[idx].audioLength)
  				_smushDispatch[idx].currentOffset = _smushDispatch[idx].audioLength;
  
@@ -3349,7 +3568,7 @@ index 1c64631..f69e6ea 100644
  
  			_smushDispatch[idx].audioLength -= _smushDispatch[idx].currentOffset;
  			_smushDispatch[idx].elapsedAudio += _smushDispatch[idx].currentOffset;
-@@ -2350,6 +2572,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
+@@ -2350,6 +2620,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
  
  	if (mixFeedSize == 2 * mixInFrameCount) {
  		is11025Hz = true;
@@ -3361,7 +3580,7 @@ index 1c64631..f69e6ea 100644
  		return;
  	}
 diff --git a/engines/scumm/smush/smush_player.h b/engines/scumm/smush/smush_player.h
-index 0889ae3..772ea0d 100644
+index 0889ae3..52fb961 100644
 --- a/engines/scumm/smush/smush_player.h
 +++ b/engines/scumm/smush/smush_player.h
 @@ -24,6 +24,8 @@
@@ -3373,7 +3592,7 @@ index 0889ae3..772ea0d 100644
  #include "common/rect.h"
  #include "scumm/charset_v7.h"
  
-@@ -223,6 +225,28 @@ private:
+@@ -223,6 +225,38 @@ private:
  	bool _endOfFile;
  
  	byte *_dst;
@@ -3389,6 +3608,16 @@ index 0889ae3..772ea0d 100644
 +	// Full Throttle bike fights: this frame won't be shown. It is still
 +	// decoded and the fight logic runs, but nothing is drawn on it.
 +	bool _amigaHideFrame = false;
++	// Full Throttle bike fights: the road video is shown only every
++	// _amigaHoldFrames frames; in between Insane draws on the background
++	// held from the last update, so only the tiles under the sprites change
++	// on the screen. amiga_fight_hold and amiga_fight_skip in scummvm.ini.
++	byte *_amigaHeldBg = nullptr;
++	int32 _amigaHeldSize = 0;
++	int _amigaHoldFrames = 1;
++	int _amigaHoldAge = 0;
++	int _amigaFightSkip = 2;
++	void amigaShowHeldBackground(const byte *fresh);
 +	// subtitles queued until the frame is copied out
 +	struct DeferredText {
 +		Common::String str;

@@ -336,6 +336,14 @@ with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
   instead of being drawn again at every step. If the picture looks wrong
   while it shakes, in scummvm.ini, section [scummvm]:
     amiga_hw_shake=0             (the shake is drawn, slower)
+- Full Throttle bike fights: the game asks for 12 frames per second; a
+  68020 at 14 MHz runs the first fight of the demo at about 4, with about
+  1.3 pictures per second (some frames are run but not drawn). In
+  scummvm.ini, section [scummvm]:
+    amiga_fight_skip=4           (faster fight, fewer pictures)
+    amiga_fight_skip=0           (every frame is drawn, slower fight)
+    amiga_fight_hold=3           (the road is updated every 3 pictures,
+                                  a few more pictures per second)
 - Starting a game: about 8 seconds.
 - Full Throttle and The Dig videos (official demos): the 68020 at 14 MHz
   decodes about 5 frames per second out of the 10-15 intended and shows
