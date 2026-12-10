@@ -353,9 +353,15 @@ with 8 MB of Fast RAM, Kickstart 3.1 and Workbench 3.1:
   The video decoder (codec37) is written in 68020 assembly and the
   digital audio is mixed at 11025 Hz: compared with the previous version
   the videos are about 30% faster.
-- With a 68030 at 50 MHz (about 4 times a 68020 at 14 MHz) the videos
-  should run at full speed: this is an estimate, it could not be
-  measured reliably under emulation.
+- Faster processors, measured under emulation with the A1200's 68020
+  clocked at 25 and 50 MHz as a stand-in for a 68030 (the emulator's own
+  68030 timing could not be used). At 50 MHz the Full Throttle videos
+  play at full speed with every frame shown, and the first bike fight
+  of the demo runs at full speed (12 frames per second) with about 7
+  pictures per second. At 25 MHz that fight runs at about 8 frames per
+  second with about 2.7 pictures per second. A real 68030 has a small
+  data cache, and real Fast RAM is slower than the emulated one: take
+  these figures as estimates.
 - A fast filesystem (PFS3) shortens loading times.
 
 
