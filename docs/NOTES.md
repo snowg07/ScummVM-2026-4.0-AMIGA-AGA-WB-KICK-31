@@ -60,6 +60,9 @@ Things found along the way that are not obvious from the code.
 - An Intuition screen taller than its display clip with `ScreenPosition()` also works, but each move rebuilds the display and takes 16-49 ms; and on PAL the viewport shows the extra rows, so a `ScrollVPort()` on that screen shows what lies after the bitmap.
 - AROS shows a custom bitmap but its `ScrollVPort()` ignores the RasInfo offsets: there the shake stays drawn (`FindResident("aros.library")`).
 
+## Pointer colours
+`hasFeature(kFeatureCursorPalette)` is true, so `CursorMan` passes a cursor palette on (`setCursorPalette()`, `setFeatureState()`); before, it dropped it and the cursor was drawn with the game palette at the same indices (Simon the Sorcerer: colours 0 and 1, dark in most rooms). The hardware palette stays the game's: `updateCursorColorMap()` maps each colour the cursor uses to the nearest game colour (weighted RGB distance), and to the same index when the game has that colour there (SCI, Draci and Hugo copy the game palette into the cursor palette). It runs before a frame is drawn when the game palette, the cursor palette, the cursor or the overlay changed: a fade costs two searches of 256 colours per frame in Simon. On the RGB332 overlay the cursor colours are converted directly. `Engine` pushes a disabled cursor palette, so engines that never set one keep the game colours.
+
 ## Resource cache (SCUMM up to v6)
 The 550000 byte limit is a problem only for a game that needs more than that at once. The Black Hole does: `expireResources()` ran at every `createResource()`, freed one or two small resources (scripts, sounds) and the game loaded them again a moment later, with a scan of the whole resource table each time. A PC never notices. The profile showed it as `ObtainSemaphore`/`ReleaseSemaphore` (40% of the time, from `increaseResourceCounters()` locking per entry) and `ScummFile::read`.
 

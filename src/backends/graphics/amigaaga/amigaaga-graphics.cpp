@@ -65,6 +65,9 @@ AmigaAGAGraphicsManager::AmigaAGAGraphicsManager() {
 	memset(_dirtyTiles, 0, sizeof(_dirtyTiles));
 	memset(_gamePalette, 0, sizeof(_gamePalette));
 	memset(_gameToOverlay, 0, sizeof(_gameToOverlay));
+	memset(_cursorPalette, 0, sizeof(_cursorPalette));
+	for (int i = 0; i < 256; ++i)
+		_cursorColorMap[i] = i;
 
 	// fixed RGB332 overlay palette
 	for (int i = 0; i < 256; ++i) {
@@ -234,14 +237,19 @@ void AmigaAGAGraphicsManager::closeDisplay() {
 }
 
 bool AmigaAGAGraphicsManager::hasFeature(OSystem::Feature f) const {
-	return false;
+	return f == OSystem::kFeatureCursorPalette;
 }
 
 void AmigaAGAGraphicsManager::setFeatureState(OSystem::Feature f, bool enable) {
+	if (f == OSystem::kFeatureCursorPalette && enable != _cursorPaletteEnabled) {
+		_cursorPaletteEnabled = enable;
+		_cursorColorMapDirty = true;
+		addCursorDirty();
+	}
 }
 
 bool AmigaAGAGraphicsManager::getFeatureState(OSystem::Feature f) const {
-	return false;
+	return f == OSystem::kFeatureCursorPalette && _cursorPaletteEnabled;
 }
 
 void AmigaAGAGraphicsManager::initSize(uint width, uint height, const Graphics::PixelFormat *format) {
@@ -294,6 +302,11 @@ void AmigaAGAGraphicsManager::setPalette(const byte *colors, uint start, uint nu
 
 	if (!_overlayVisible)
 		_paletteDirty = true;
+
+	// the nearest colours of the cursor's palette may have changed
+	_cursorColorMapDirty = true;
+	if (_cursorPaletteEnabled || _overlayVisible)
+		addCursorDirty();
 }
 
 void AmigaAGAGraphicsManager::grabPalette(byte *colors, uint start, uint num) const {
@@ -491,6 +504,9 @@ void AmigaAGAGraphicsManager::updateScreen() {
 
 	applyHardwareShake();
 
+	if (_cursorColorMapDirty && _cursorVisible)
+		updateCursorColorMap();
+
 	// cursor moved, redraw old and new spot
 	const Common::Rect cursorRect = getCursorScreenRect();
 	if (cursorRect != _lastCursorRect) {
@@ -560,6 +576,7 @@ void AmigaAGAGraphicsManager::showOverlay(bool inGUI) {
 		return;
 
 	_overlayVisible = true;
+	_cursorColorMapDirty = true;
 	_paletteDirty = true;
 	addFullDirty();
 }
@@ -569,6 +586,7 @@ void AmigaAGAGraphicsManager::hideOverlay() {
 		return;
 
 	_overlayVisible = false;
+	_cursorColorMapDirty = true;
 	_paletteDirty = true;
 
 	// clamp the mouse back into the game area
@@ -626,6 +644,69 @@ void AmigaAGAGraphicsManager::copyRectToOverlay(const void *buf, int pitch, int 
 		addDirtyRect(Common::Rect(x, y, x + w, y + h));
 }
 
+void AmigaAGAGraphicsManager::setCursorPalette(const byte *colors, uint start, uint num) {
+	assert(start + num <= 256);
+	memcpy(_cursorPalette + start * 3, colors, num * 3);
+	_cursorPaletteEnabled = true;
+	_cursorColorMapDirty = true;
+	addCursorDirty();
+}
+
+void AmigaAGAGraphicsManager::addCursorDirty() {
+	addDirtyRect(_lastCursorRect);
+}
+
+void AmigaAGAGraphicsManager::updateCursorColorMap() {
+	_cursorColorMapDirty = false;
+	for (int i = 0; i < 256; ++i)
+		_cursorColorMap[i] = i;
+
+	if (_overlayVisible) {
+		// RGB332 overlay: an 8-bit cursor gets the overlay value of its colour
+		if (_cursorIsOverlayFormat)
+			return;
+		for (int i = 0; i < 256; ++i) {
+			const byte *p = _cursorPaletteEnabled ? _cursorPalette + i * 3 : _gamePalette + i * 3;
+			_cursorColorMap[i] = rgbToRGB332(p[0], p[1], p[2]);
+		}
+		return;
+	}
+
+	if (!_cursorPaletteEnabled)
+		return;
+
+	// only the colours the cursor uses: two for most games
+	bool used[256];
+	memset(used, 0, sizeof(used));
+	const byte *data = _cursorData.data();
+	for (uint i = 0; i < _cursorData.size(); ++i)
+		used[data[i]] = true;
+	used[(byte)_cursorKeyColor] = false;
+
+	for (int i = 0; i < 256; ++i) {
+		if (!used[i])
+			continue;
+		const int r = _cursorPalette[i * 3], g = _cursorPalette[i * 3 + 1], b = _cursorPalette[i * 3 + 2];
+		const byte *same = _gamePalette + i * 3;
+		if (same[0] == r && same[1] == g && same[2] == b)
+			continue;	// a cursor palette copied from the game's (SCI, Draci, Hugo)
+		int best = 0;
+		int bestDist = 0x7FFFFFFF;
+		const byte *p = _gamePalette;
+		for (int j = 0; j < 256; ++j, p += 3) {
+			const int dr = p[0] - r, dg = p[1] - g, db = p[2] - b;
+			const int dist = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+			if (dist < bestDist) {
+				bestDist = dist;
+				best = j;
+				if (dist == 0)
+					break;
+			}
+		}
+		_cursorColorMap[i] = best;
+	}
+}
+
 bool AmigaAGAGraphicsManager::showMouse(bool visible) {
 	const bool last = _cursorVisible;
 	_cursorVisible = visible;
@@ -660,6 +741,7 @@ void AmigaAGAGraphicsManager::setMouseCursor(const void *buf, uint w, uint h, in
 	_cursorData.resize(w * h);
 	if (w && h)
 		memcpy(_cursorData.data(), buf, w * h);
+	_cursorColorMapDirty = true;
 
 	addDirtyRect(_lastCursorRect);
 	_lastCursorRect = Common::Rect();
@@ -820,7 +902,6 @@ void AmigaAGAGraphicsManager::composeRect(const Common::Rect &r) {
 
 	const int cx0 = _mouseX - _cursorHotspotX;
 	const int cy0 = _mouseY - _cursorHotspotY;
-	const bool remap = _overlayVisible && !_cursorIsOverlayFormat;
 	const byte key = (byte)_cursorKeyColor;
 
 	for (int y = cr.top; y < cr.bottom; ++y) {
@@ -829,7 +910,7 @@ void AmigaAGAGraphicsManager::composeRect(const Common::Rect &r) {
 		for (int x = cr.left; x < cr.right; ++x, ++src, ++dst) {
 			const byte c = *src;
 			if (c != key)
-				*dst = remap ? _gameToOverlay[c] : c;
+				*dst = _cursorColorMap[c];
 		}
 	}
 }

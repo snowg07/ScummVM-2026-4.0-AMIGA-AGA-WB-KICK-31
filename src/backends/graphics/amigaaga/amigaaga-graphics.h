@@ -82,7 +82,7 @@ public:
 	void warpMouse(int x, int y) override;
 	void setMouseCursor(const void *buf, uint w, uint h, int hotspotX, int hotspotY, uint32 keycolor,
 						const Graphics::PixelFormat *format, const byte *mask, frac_t scaleX, frac_t scaleY) override;
-	void setCursorPalette(const byte *colors, uint start, uint num) override {}
+	void setCursorPalette(const byte *colors, uint start, uint num) override;
 
 	// for the event source
 
@@ -161,6 +161,15 @@ private:
 	uint32 _cursorKeyColor = 0;
 	bool _cursorIsOverlayFormat = false;
 	bool _cursorVisible = false;
+	// The cursor's own colours (OSystem::kFeatureCursorPalette): Simon the
+	// Sorcerer, for one, draws its pointer with colours 0 and 1 and gives them
+	// as black and white. The screen has one palette, the game's, so each
+	// colour of the cursor is drawn with the nearest colour of the screen.
+	byte _cursorPalette[256 * 3];
+	bool _cursorPaletteEnabled = false;
+	byte _cursorColorMap[256];	// cursor colour -> colour on the screen
+	bool _cursorColorMapDirty = true;
+	void updateCursorColorMap();
 	int _mouseX = 0;	// screen coordinates
 	int _mouseY = 0;
 	Common::Rect _lastCursorRect;
