@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026.4.0-aga9 (not released yet)
+## 2026.4.0-aga9 (2026-12-10)
 - Mouse pointer in its own colours. Some games give the pointer colours of its own: Simon the Sorcerer draws it with colours 0 and 1 and asks for black and white. These executables ignored that, so the pointer took colours 0 and 1 of the room, often both dark, and in many rooms it could hardly be seen. The screen has one palette of 256 colours, all of them the game's, so each colour of the pointer is now drawn with the nearest colour of that palette: Simon's pointer is white with a black edge again, in the DOS, Windows and Amiga versions. The same applies to the other engines that set the pointer's colours (Future Wars, Cruise for a Corpse, AGI and SCI games, Hugo, Draci); the ones that use the game's colours, SCUMM among them, are unchanged.
 
 ## 2026.4.0-aga8 (2026-12-05)
