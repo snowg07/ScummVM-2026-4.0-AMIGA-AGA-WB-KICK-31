@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 2026.4.0-aga11 (2026-12-16)
 - Full Throttle bike fights: the bike can now be steered with the mouse. On every frame of a fight the game puts the pointer back where it last saw it, and ScummVM drops the mouse movements it has not read yet whenever the pointer is moved. On an Amiga the movement came in while the frame was being worked out, so most of it was lost and the bike hardly turned. Putting the pointer where the game already has it is now left out. Tried under emulation, moving the mouse during the first fight of the demo: the bike turns both ways. The keyboard steering is unchanged.
 
 ## 2026.4.0-aga10 (2026-12-10)
