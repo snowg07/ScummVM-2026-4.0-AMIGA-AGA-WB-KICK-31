@@ -3061,7 +3061,7 @@ index 73fb7523..34f054f5 100644
  
  } // End of namespace Scumm
 diff --git a/engines/scumm/smush/smush_player.cpp b/engines/scumm/smush/smush_player.cpp
-index 1c64631..f0af25d 100644
+index 1c64631..4add214 100644
 --- a/engines/scumm/smush/smush_player.cpp
 +++ b/engines/scumm/smush/smush_player.cpp
 @@ -41,6 +41,10 @@
@@ -3359,7 +3359,7 @@ index 1c64631..f0af25d 100644
  
  	for (;;) {
  		bool skipFrame = false;
-@@ -1500,11 +1687,18 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1500,19 +1687,42 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  			}
  
  			if (elapsed >= ((_frame - _startFrame) * 1000) / _speed) {
@@ -3371,15 +3371,39 @@ index 1c64631..f0af25d 100644
 +#ifdef AMIGAAGA
 +				// known now, before the frame is decoded (see below)
 +				_amigaHideFrame = _insanity && skipFrame && skipped < amigaMaxSkipped();
-+				timerCallback();
+ 				timerCallback();
 +				_amigaHideFrame = false;
 +#else
- 				timerCallback();
++				timerCallback();
 +#endif
  			}
  
  			_vm->scummLoop_handleSound();
-@@ -1549,10 +1743,19 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+ 
++#ifdef AMIGAAGA
++			// The fights warp the pointer every frame to where the game last
++			// saw it. A warp drops the mouse events not read yet, so on a slow
++			// machine most of the movement was lost and the bike could not be
++			// steered. Skip a warp that does not move the pointer, and take a
++			// real one as read: the backend sends no event for it.
++			if (_warpNeeded) {
++				if (_warpX != _vm->_mouse.x || _warpY != _vm->_mouse.y) {
++					_vm->_system->warpMouse(_warpX, _warpY);
++					_vm->_mouse.x = _warpX;
++					_vm->_mouse.y = _warpY;
++				}
++				_warpNeeded = false;
++			}
++#else
+ 			if (_warpNeeded) {
+ 				_vm->_system->warpMouse(_vm->_macScreen ? _warpX * 2 : _warpX, _vm->_macScreen ? (_warpY * 2 + 2 * _vm->_macScreenDrawOffset) : _warpY);
+ 				_warpNeeded = false;
+ 			}
++#endif
+ 		}
+ 
+ 		// When fast-forwarding completes, reset timing so playback
+@@ -1549,10 +1759,19 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  
  				_palDirtyMax = -1;
  				_palDirtyMin = 256;
@@ -3400,7 +3424,7 @@ index 1c64631..f0af25d 100644
  					skipFrame = false;
  					skipped = 0;
  				}
-@@ -1568,12 +1771,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1568,12 +1787,21 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  
  					frameWidth = MIN(_width, _vm->_screenWidth);
  					frameHeight = MIN(_height, _vm->_screenHeight);
@@ -3422,7 +3446,7 @@ index 1c64631..f0af25d 100644
  				}
  			}
  		}
-@@ -1598,9 +1810,36 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
+@@ -1598,10 +1826,37 @@ void SmushPlayer::play(const char *filename, int32 speed, int32 offset, int32 st
  			_vm->_system->updateScreen();
  		}
  
@@ -3447,19 +3471,20 @@ index 1c64631..f0af25d 100644
  		if (!fastForwarding)
  			_vm->_system->delayMillis(10);
 +#endif
-+	}
-+
+ 	}
+ 
 +#ifdef AMIGAAGA
 +	{
 +		const uint32 ms = _vm->_system->getMillis() - _pauseTime - _startTime;
 +		amigaAGATrace("SMUSH %s: %d frames decoded, %d shown in %u ms (%d fps nominal)",
 +					  filename, _frame - _startFrame, amigaShown, (unsigned)ms, _speed);
- 	}
++	}
 +#endif
- 
++
  	release();
  
-@@ -1642,10 +1881,20 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
+ 	// Reset mouse state
+@@ -1642,10 +1897,20 @@ void SmushPlayer::initAudio(int samplerate, int32 maxChunkSize) {
  	for (int i = 0; i < SMUSH_MAX_TRACKS; i++) {
  		_smushTrackVols[i] = 127;
  		_smushTrackFlags[i] = 1;
@@ -3480,7 +3505,7 @@ index 1c64631..f0af25d 100644
  	_smushAudioInitialized = true;
  	_smushAudioCallbackEnabled = true;
  
-@@ -1659,8 +1908,8 @@ void SmushPlayer::terminateAudio() {
+@@ -1659,8 +1924,8 @@ void SmushPlayer::terminateAudio() {
  	}
  
  	for (int i = 0; i < _smushNumTracks; i++) {
@@ -3491,7 +3516,7 @@ index 1c64631..f0af25d 100644
  	}
  	_smushNumTracks = 0;
  }
-@@ -1688,11 +1937,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
+@@ -1688,11 +1953,11 @@ int SmushPlayer::addAudioTrack(int32 trackBlockSize, int32 maxBlockSize) {
  	_smushTracks[id].subChunkPtr = nullptr;
  	_smushTracks[id].dataSize = 0;
  
@@ -3505,7 +3530,7 @@ index 1c64631..f0af25d 100644
  	if (!_smushTracks[id].blockPtr)
  		return -1;
  
-@@ -2132,15 +2381,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
+@@ -2132,15 +2397,21 @@ void SmushPlayer::processDispatches(int16 feedSize) {
  			_smushDispatch[i].state = _smushTracks[i].state;
  		}
  
@@ -3529,7 +3554,7 @@ index 1c64631..f0af25d 100644
  				if (_gainReductionMultiplier > 256)
  					_gainReductionMultiplier = 256;
  			}
-@@ -2161,7 +2416,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2161,7 +2432,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			buf = _smushDispatch[idx].headerPtr;
  			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
  			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
@@ -3542,7 +3567,7 @@ index 1c64631..f0af25d 100644
  			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
  			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
  				chunk = _smushTracks[idx].availableSize - _smushTracks[idx].dataSize - _smushDispatch[idx].audioRemaining + 15000;
-@@ -2273,7 +2533,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2273,7 +2549,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			buf = _smushDispatch[idx].headerPtr;
  			_smushDispatch[idx].audioRemaining = READ_BE_UINT32(buf + 2);
  			_smushDispatch[idx].currentOffset = READ_BE_UINT32(buf + 6);
@@ -3555,7 +3580,7 @@ index 1c64631..f0af25d 100644
  
  			_smushDispatch[idx].headerPtr += _smushDispatch[idx].headerPtr[1] + 2;
  			if (_smushDispatch[idx].audioRemaining < _smushTracks[idx].availableSize + (_smushTracks[idx].availableSize >= _smushTracks[idx].sdatSize ? 0 : 15000) - _smushTracks[idx].dataSize) {
-@@ -2303,7 +2568,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
+@@ -2303,7 +2584,12 @@ bool SmushPlayer::processAudioCodes(int idx, int32 &tmpFeedSize, int &mixVolume)
  			if (_smushDispatch[idx].currentOffset > _smushDispatch[idx].audioLength)
  				_smushDispatch[idx].currentOffset = _smushDispatch[idx].audioLength;
  
@@ -3568,7 +3593,7 @@ index 1c64631..f0af25d 100644
  
  			_smushDispatch[idx].audioLength -= _smushDispatch[idx].currentOffset;
  			_smushDispatch[idx].elapsedAudio += _smushDispatch[idx].currentOffset;
-@@ -2350,6 +2620,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
+@@ -2350,6 +2636,10 @@ void SmushPlayer::sendAudioToDiMUSE(uint8 *mixBuf, int32 mixStartingPoint, int32
  
  	if (mixFeedSize == 2 * mixInFrameCount) {
  		is11025Hz = true;
