@@ -194,9 +194,9 @@ memory for everything else.
 
 Audio: Paula is fed by a separate process ("ScummVM audio", priority 5),
 which runs even while the game is busy drawing: no more stuttering in
-heavy scenes. The buffer is 1024 samples (about 93 ms): a sound comes 93
-to 186 ms after the game asks for it. In scummvm.ini, section [scummvm]:
-  audio_buffer_size=2048       (longer buffer, more latency)
+heavy scenes. The buffer is 512 samples (about 46 ms): a sound comes 46
+to 93 ms after the game asks for it. In scummvm.ini, section [scummvm]:
+  audio_buffer_size=1024       (longer buffer, more latency; or 2048)
   amiga_audio_task=false       (old method, without the separate process)
 
 The digital audio of Full Throttle and The Dig is mixed at 11025 Hz, the

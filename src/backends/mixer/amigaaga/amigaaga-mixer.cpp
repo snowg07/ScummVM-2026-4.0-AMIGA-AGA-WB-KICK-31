@@ -48,10 +48,10 @@ namespace {
 
 const int kDefaultOutputRate = 11025;
 // polled: ~370 ms per buffer at 11025 Hz, rides out slow frames
-// audio process: ~93 ms. A new sound waits for the buffer playing and the
-// one queued, so 93-186 ms (it was 186-372 ms with 2048).
+// audio process: ~46 ms. A new sound waits for the buffer playing and the
+// one queued, so 46-93 ms (93-186 with 1024, 186-372 with 2048).
 const int kPolledSamples = 4096;
-const int kTaskSamples = 1024;
+const int kTaskSamples = 512;
 
 const LONG kTaskPriority = 5;		// above the game (0), below input.device (20)
 const ULONG kTaskStackSize = 32768;
