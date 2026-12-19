@@ -71,8 +71,8 @@ variants() { grep -v '^[[:space:]]*\(#\|$\)' "$HERE/variants.txt"; }
 # "(not released yet)" there makes it a test build), and the executables with
 # their games, from variants.txt
 REL_LINE=$(grep -m 1 '^## ' "$HERE/CHANGELOG.md" | tr -d '\r' || true)
-REL=$(printf '%s\n' "$REL_LINE" | sed -n "s/^## $VERSION-aga\([0-9][0-9]*\) (\(.*\)) *\$/\1 \2/p")
-[ -n "$REL" ] || { echo "CHANGELOG.md: the first heading is '$REL_LINE', not '## $VERSION-agaN (date)'" >&2; exit 1; }
+REL=$(printf '%s\n' "$REL_LINE" | sed -n "s/^## $VERSION-aga\([0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}\) (\(.*\)) *\$/\1 \3/p")
+[ -n "$REL" ] || { echo "CHANGELOG.md: the first heading is '$REL_LINE', not '## $VERSION-agaN (date)' or '## $VERSION-agaN.M (date)'" >&2; exit 1; }
 REL_NUM=${REL%% *}
 REL_NOTE=""
 if [ "${REL#* }" = "not released yet" ]; then REL_NOTE=" (test build)"; fi

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026.4.0-aga13 (not released yet)
+## 2026.4.0-aga12.5 (2026-12-19)
 - Sound comes sooner again: Paula's buffers are 512 samples (about 46 ms) instead of 1024, so a new sound waits 46 to 93 ms. Tried under emulation on a 68020 at 14 MHz with the Full Throttle, EcoQuest (PCjr music), Kyrandia (PC speaker music) and Simon the Sorcerer (Amiga) demos, and Full Throttle on a 50 MHz stand-in: no break in the sound and the games as fast as with 1024; in Full Throttle the queue of the digital iMuse engine ran out as often as before (13 times in 5 minutes at 14 MHz, 6 at 50 MHz). `audio_buffer_size=1024` in scummvm.ini, section [scummvm], goes back to the size of release 12.
 
 ## 2026.4.0-aga12 (2026-12-19)
