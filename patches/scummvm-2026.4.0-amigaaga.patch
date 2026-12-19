@@ -2158,10 +2158,21 @@ index ab57dd9d..324a0c67 100644
  	Common::StackLock lock(*_mutex);
  
 diff --git a/engines/scumm/imuse_digi/dimuse_engine.cpp b/engines/scumm/imuse_digi/dimuse_engine.cpp
-index 3c21ee19..e7a17116 100644
+index 3c21ee1..4ee7a92 100644
 --- a/engines/scumm/imuse_digi/dimuse_engine.cpp
 +++ b/engines/scumm/imuse_digi/dimuse_engine.cpp
-@@ -157,7 +157,7 @@ IMuseDigital::~IMuseDigital() {
+@@ -139,6 +139,10 @@ IMuseDigital::IMuseDigital(ScummEngine_v7 *scumm, int sampleRate, Audio::Mixer *
+ 	// adaptive buffer underrun correction routine.
+ 	_nominalBufferCount = _maxQueuedStreams;
+ 	_underrunCooldown = _maxQueuedStreams;
++#ifdef AMIGAAGA
++	_amigaQueueStart = _amigaQueueFloor = _maxQueuedStreams;
++	_amigaQueueTime = _amigaUnderrunTime = _vm->_system->getMillis();
++#endif
+ 
+ 	_vm->getTimerManager()->installTimerProc(timer_handler, 1000000 / _callbackFps, this, "IMuseDigital");
+ }
+@@ -157,7 +161,7 @@ IMuseDigital::~IMuseDigital() {
  	delete _filesHandler;
  
  	// Deinit the Dispatch module
@@ -2170,11 +2181,38 @@ index 3c21ee19..e7a17116 100644
  	_dispatchBuffer = nullptr;
  
  	// Deinit the WaveOut module
+@@ -184,6 +188,10 @@ int IMuseDigital::roundRobinSetBufferCount() {
+ 
+ void IMuseDigital::adaptBufferCount() {
+ 	_maxQueuedStreams++;
++#ifdef AMIGAAGA
++	// two at a time: the queue gives them back later (tracksCallback())
++	_maxQueuedStreams++;
++#endif
+ 	_nominalBufferCount = _maxQueuedStreams;
+ }
+ 
 diff --git a/engines/scumm/imuse_digi/dimuse_engine.h b/engines/scumm/imuse_digi/dimuse_engine.h
-index eef6b2ca..1291241f 100644
+index eef6b2c..5f4a79b 100644
 --- a/engines/scumm/imuse_digi/dimuse_engine.h
 +++ b/engines/scumm/imuse_digi/dimuse_engine.h
-@@ -249,6 +249,9 @@ private:
+@@ -100,6 +100,15 @@ private:
+ 	uint8 *_outputLowLatencyAudioBuffers[DIMUSE_MAX_TRACKS];
+ 
+ 	int _maxQueuedStreams; // maximum number of streams which can be queued before they are played
++#ifdef AMIGAAGA
++	// the queue grows on each underrun and shrinks back after a while
++	// without one (see tracksCallback())
++	int _amigaQueueStart = 0;
++	int _amigaQueueFloor = 0;
++	uint32 _amigaUnderrunTime = 0;		// last underrun
++	uint32 _amigaQueueTime = 0;		// last underrun or last stream given back
++	bool _amigaQueueShrunk = false;	// _amigaQueueTime is a stream given back
++#endif
+ 	int _nominalBufferCount;
+ 
+ 	int _currentSpeechVolume, _currentSpeechFrequency, _currentSpeechPan;
+@@ -249,6 +258,9 @@ private:
  	int dispatchSwitchStream(int oldSoundId, int newSoundId, uint8 *crossfadeBuffer, int crossfadeBufferSize, int vocLoopFlag);
  	void dispatchProcessDispatches(IMuseDigiTrack *trackPtr, int feedSize, int sampleRate);
  	void dispatchProcessDispatches(IMuseDigiTrack *trackPtr, int feedSize);
@@ -4328,3 +4366,59 @@ index 527fcd73..f96e716b 100644
  }
  
  REGISTER_PLUGIN_STATIC(SCUMM_DETECTION, PLUGIN_TYPE_ENGINE_DETECTION, ScummMetaEngineDetection);
+diff --git a/engines/scumm/imuse_digi/dimuse_tracks.cpp b/engines/scumm/imuse_digi/dimuse_tracks.cpp
+index 28a6def..c97570b 100644
+--- a/engines/scumm/imuse_digi/dimuse_tracks.cpp
++++ b/engines/scumm/imuse_digi/dimuse_tracks.cpp
+@@ -154,6 +154,12 @@ void IMuseDigital::tracksSetGroupVol() {
+ 	}
+ }
+ 
++#ifdef AMIGAAGA
++static const uint32 kAmigaQueueCalm = 4000;		// ms without underrun before shrinking
++static const uint32 kAmigaQueueRecheck = 15000;	// underrun this soon after: raise the floor
++static const uint32 kAmigaFloorCalm = 60000;		// ms without underrun before lowering the floor
++#endif
++
+ void IMuseDigital::tracksCallback() {
+ 	if (_tracksPauseTimer) {
+ 		if (++_tracksPauseTimer < 3)
+@@ -176,7 +182,38 @@ void IMuseDigital::tracksCallback() {
+ 		// refill the stream with the most recent maximum number of queueable buffers.
+ 		_underrunCooldown = _maxQueuedStreams;
+ 		_checkForUnderrun = false;
++#ifdef AMIGAAGA
++		// an underrun soon after a stream was given back: the machine needs
++		// that many, don't go below them again
++		const uint32 now = _vm->_system->getMillis();
++		if (_amigaQueueShrunk && now - _amigaQueueTime < kAmigaQueueRecheck && _maxQueuedStreams > _amigaQueueFloor)
++			_amigaQueueFloor = _maxQueuedStreams;
++		_amigaQueueTime = _amigaUnderrunTime = now;
++		_amigaQueueShrunk = false;
++#endif
++	}
++
++#ifdef AMIGAAGA
++	// Each underrun adds a stream to the queue, and upstream never takes it
++	// back: a few slow moments (loading, a heavy video frame) left every
++	// sound and voice later for the rest of the game. After kAmigaQueueCalm
++	// ms without an underrun, give one stream back, down to a floor that
++	// starts at the start size and goes up when the queue proves too short,
++	// and back down after kAmigaFloorCalm ms without any underrun.
++	{
++		const uint32 now = _vm->_system->getMillis();
++		if (_amigaQueueFloor > _amigaQueueStart && now - _amigaUnderrunTime >= kAmigaFloorCalm) {
++			_amigaQueueFloor--;
++			_amigaUnderrunTime = now;
++		}
++		if (_maxQueuedStreams > _amigaQueueFloor && now - _amigaQueueTime >= kAmigaQueueCalm) {
++			_maxQueuedStreams--;
++			_nominalBufferCount = _maxQueuedStreams;
++			_amigaQueueTime = now;
++			_amigaQueueShrunk = true;
++		}
+ 	}
++#endif
+ 
+ 	// If we leave the number of queued streams unbounded, we fill the queue with streams faster than
+ 	// we can play them: this leads to a very noticeable audio latency and desync with the graphics.
