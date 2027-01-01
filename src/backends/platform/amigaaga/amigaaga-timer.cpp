@@ -36,6 +36,15 @@ namespace AmigaAGA {
 static struct MsgPort *s_timerPort = nullptr;
 static struct TimeRequest *s_timerReq = nullptr;
 static struct TimeVal s_startTime;
+
+// The E clock only counts up. The system time (GetSysTime) jumps when the
+// clock is set, by a time server program say, and the game's time with it.
+// State for timerMillis(): ticks per second, the last reading, whole
+// seconds and the ticks left over since timerOpen().
+static ULONG s_eFreq = 0;
+static ULONG s_eLast = 0;
+static uint32 s_eSecs = 0;
+static ULONG s_eTicks = 0;
 static bool s_requestPending = false;
 
 bool timerOpen() {
@@ -63,6 +72,15 @@ bool timerOpen() {
 
 	TimerBase = s_timerReq->tr_node.io_Device;
 	GetSysTime(&s_startTime);
+
+	struct EClockVal ev;
+	s_eFreq = ReadEClock(&ev);
+	s_eLast = ev.ev_lo;
+	s_eSecs = 0;
+	s_eTicks = 0;
+	// ticks * 1000 has to fit 32 bits, else stay with the system time
+	if (s_eFreq > 4000000UL)
+		s_eFreq = 0;
 	return true;
 }
 
@@ -91,6 +109,29 @@ bool timerIsOpen() {
 uint32 timerMillis() {
 	if (!TimerBase)
 		return 0;
+
+	if (s_eFreq) {
+		// the audio process may ask for the time too
+		Forbid();
+		struct EClockVal ev;
+		ReadEClock(&ev);
+		// the low word wraps every 100 minutes, far longer than any gap
+		// between two calls
+		ULONG delta = ev.ev_lo - s_eLast;
+		s_eLast = ev.ev_lo;
+		while (delta >= s_eFreq) {
+			delta -= s_eFreq;
+			s_eSecs++;
+		}
+		s_eTicks += delta;
+		if (s_eTicks >= s_eFreq) {
+			s_eTicks -= s_eFreq;
+			s_eSecs++;
+		}
+		const uint32 result = s_eSecs * 1000 + (s_eTicks * 1000) / s_eFreq;
+		Permit();
+		return result;
+	}
 
 	struct TimeVal now;
 	GetSysTime(&now);

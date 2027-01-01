@@ -82,6 +82,12 @@ AmigaAGAGraphicsManager::AmigaAGAGraphicsManager() {
 	_chunkyScreen.create(_screenWidth, _screenHeight, Graphics::PixelFormat::createFormatCLUT8());
 	_overlay.create(_screenWidth, _screenHeight, kOverlayFormat);
 	_gameScreen.create(320, 200, Graphics::PixelFormat::createFormatCLUT8());
+	// Surface::create() only asserts, and release builds have no asserts:
+	// with a null buffer the drawing would go to address 0
+	if (!_chunkyScreen.getPixels() || !_overlay.getPixels() || !_gameScreen.getPixels()) {
+		closeDisplay();
+		error("Out of memory for the screen buffers");
+	}
 	_gameOffsetX = (_screenWidth - _gameScreen.w) / 2;
 	_gameOffsetY = (_screenHeight - _gameScreen.h) / 2;
 
@@ -282,8 +288,13 @@ OSystem::TransactionError AmigaAGAGraphicsManager::endGFXTransaction() {
 	}
 
 	if ((int)_pendingWidth != _gameScreen.w || (int)_pendingHeight != _gameScreen.h) {
+		// the new buffer first: out of memory leaves the old size in place
+		Graphics::Surface fresh;
+		fresh.create(_pendingWidth, _pendingHeight, Graphics::PixelFormat::createFormatCLUT8());
+		if (!fresh.getPixels())
+			return OSystem::kTransactionSizeChangeFailed;
 		_gameScreen.free();
-		_gameScreen.create(_pendingWidth, _pendingHeight, Graphics::PixelFormat::createFormatCLUT8());
+		_gameScreen = fresh;
 		_gameOffsetX = (_screenWidth - _gameScreen.w) / 2;
 		_gameOffsetY = (_screenHeight - _gameScreen.h) / 2;
 		_screenChangeID++;

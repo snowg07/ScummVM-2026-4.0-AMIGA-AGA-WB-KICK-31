@@ -31,6 +31,7 @@
 #include <time.h>
 
 #include <exception>
+#include <setjmp.h>
 
 #include "backends/platform/amigaaga/osystem_amigaaga.h"
 #include "backends/platform/amigaaga/amigaaga-timer.h"
@@ -93,11 +94,39 @@ const char *const kSavePath = "PROGDIR:saves";
 char s_lastErrorMessage[512] = { 0 };
 FILE *s_logFile = nullptr;
 
+// All mutexes are kept in a list, so that the audio process can let go of
+// the ones it holds when an error stops it in the middle of the mixing
+// (releaseMutexesOfThisTask()).
 class AmigaSemaphoreMutex final : public Common::MutexInternal {
 public:
 	AmigaSemaphoreMutex() {
 		memset(&_semaphore, 0, sizeof(_semaphore));
 		InitSemaphore(&_semaphore);
+		Forbid();
+		_next = s_first;
+		s_first = this;
+		Permit();
+	}
+
+	~AmigaSemaphoreMutex() override {
+		Forbid();
+		for (AmigaSemaphoreMutex **p = &s_first; *p; p = &(*p)->_next) {
+			if (*p == this) {
+				*p = _next;
+				break;
+			}
+		}
+		Permit();
+	}
+
+	static void releaseMutexesOfThisTask() {
+		struct Task *me = FindTask(nullptr);
+		Forbid();
+		for (AmigaSemaphoreMutex *m = s_first; m; m = m->_next) {
+			while (m->_semaphore.ss_Owner == me)
+				ReleaseSemaphore(&m->_semaphore);
+		}
+		Permit();
 	}
 
 	bool lock() override {
@@ -112,7 +141,14 @@ public:
 
 private:
 	struct SignalSemaphore _semaphore;
+	AmigaSemaphoreMutex *_next = nullptr;
+	static AmigaSemaphoreMutex *s_first;
 };
+
+AmigaSemaphoreMutex *AmigaSemaphoreMutex::s_first = nullptr;
+
+// an error() in the audio process, waiting for the main task to act on it
+volatile bool s_audioFatal = false;
 
 void closeLibraries() {
 	if (IntuitionBase) {
@@ -160,6 +196,7 @@ void showRequester(const char *title, const char *message) {
 } // End of anonymous namespace
 
 OSystem_AmigaAGA *g_amigaAGASystem = nullptr;
+jmp_buf *g_amigaAudioFatalJmp = nullptr;
 
 int main(int argc, char *argv[]);
 
@@ -214,6 +251,17 @@ void amigaAGATrace(const char *format, ...) {
 				(unsigned)AmigaAGA::profilerSampleCount(), buffer);
 		fclose(f);
 	}
+}
+
+// libnix calls this in its file functions and by itself ends the program on
+// Ctrl-C, without our shutdown: the screen stayed open and the audio process
+// went on in unloaded code (a crash at the next start). With the screen open
+// Ctrl-C is left for AmigaAGAEventSource, which makes a normal quit of it.
+extern "C" void __chkabort(void) {
+	if (g_amigaAGASystem && g_amigaAGASystem->getGraphicsManager())
+		return;
+	if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)
+		exit(20);
 }
 
 OSystem_AmigaAGA::OSystem_AmigaAGA() {
@@ -408,6 +456,17 @@ void OSystem_AmigaAGA::quit() {
 }
 
 void OSystem_AmigaAGA::fatalError() {
+	// error() or out of memory inside the audio process (a decoder in
+	// mixCallback()). Shutting down from there would wait for an answer
+	// from itself, with the mixer's mutex held. Let go of the mutexes, jump
+	// back into the process's own loop, and have the main task do the
+	// shutdown at its next update().
+	if (!isMainTask() && g_amigaAudioFatalJmp) {
+		s_audioFatal = true;
+		AmigaSemaphoreMutex::releaseMutexesOfThisTask();
+		longjmp(*g_amigaAudioFatalJmp, 1);
+	}
+
 	// screen has to go first, or the requester ends up behind it
 	delete _mixerManager;
 	_mixerManager = nullptr;
@@ -427,6 +486,10 @@ void OSystem_AmigaAGA::fatalError() {
 void OSystem_AmigaAGA::logMessage(LogMessageType::Type type, const char *message) {
 	if (type == LogMessageType::kError)
 		snprintf(s_lastErrorMessage, sizeof(s_lastErrorMessage), "%s", message);
+
+	// libnix stdio isn't reentrant, see amigaAGATrace()
+	if (!isMainTask())
+		return;
 
 	// --debuglevel: append + close every time, survives a crash
 	if (gDebugLevel > 0 && isMainTask()) {
@@ -481,6 +544,11 @@ Common::Path OSystem_AmigaAGA::getDefaultLogFileName() {
 }
 
 void OSystem_AmigaAGA::update() {
+	if (s_audioFatal) {
+		s_audioFatal = false;
+		fatalError();	// does not return
+	}
+
 	// timer callbacks can call delayMillis()/pollEvent(), don't re-enter
 	if (_inUpdate)
 		return;

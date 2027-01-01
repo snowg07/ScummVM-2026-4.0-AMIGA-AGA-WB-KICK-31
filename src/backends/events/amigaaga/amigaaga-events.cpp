@@ -262,6 +262,18 @@ void AmigaAGAEventSource::queueKey(uint16 code, uint16 qualifier, void *iaddress
 	const bool keyUp = (code & IECODE_UP_PREFIX) != 0;
 	const uint16 raw = code & ~IECODE_UP_PREFIX;
 
+	// mouse wheel, the NewMouse standard (NM_WHEEL_UP/DOWN): what the wheel
+	// drivers of USB stacks and mouse adapters send
+	if (raw == 0x7A || raw == 0x7B) {
+		if (!keyUp) {
+			Common::Event wheel;
+			wheel.type = (raw == 0x7A) ? Common::EVENT_WHEELUP : Common::EVENT_WHEELDOWN;
+			wheel.mouse = _graphicsManager->getMousePosition();
+			_events.push(wheel);
+		}
+		return;
+	}
+
 	if (raw >= 0x68)
 		return;	// mouse buttons and special codes arrive as RAWKEY too
 

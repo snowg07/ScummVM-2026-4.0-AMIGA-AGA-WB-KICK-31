@@ -121,8 +121,12 @@ AmigaAGAMixerManager::~AmigaAGAMixerManager() {
 void AmigaAGAMixerManager::init() {
 	const ULONG clock = (GfxBase && (GfxBase->DisplayFlags & PAL)) ? kPalClock : kNtscClock;
 	ULONG period = clock / _outputRate;
-	if (period < 124)
-		period = 124;	// Paula DMA limit (~28.6 kHz)
+	if (period < 124) {
+		// Paula DMA limit (~28.6 kHz). The mixer has to render at that rate
+		// too, or output_rate=44100 plays at two thirds of the speed.
+		period = 124;
+		_outputRate = clock / period;
+	}
 	if (period > 65535)
 		period = 65535;
 	_period = (uint16)period;
@@ -222,6 +226,14 @@ void AmigaAGAMixerManager::runAudioProcess() {
 	Signal(mainTask, ack);
 
 	const ULONG ctrl = 1UL << _ctrlSignal;
+
+	// an error() inside mixCallback() comes back here, see fatalError():
+	// stop the sound and wait for the main task's quit command
+	jmp_buf fatal;
+	if (setjmp(fatal))
+		stopPlayback();
+	g_amigaAudioFatalJmp = &fatal;
+
 	for (;;) {
 		const ULONG received = Wait(_signalMask | ctrl);
 
@@ -241,6 +253,7 @@ void AmigaAGAMixerManager::runAudioProcess() {
 			refill();
 	}
 
+	g_amigaAudioFatalJmp = nullptr;
 	stopPlayback();
 	closeAudio();
 	FreeSignal(_ctrlSignal);

@@ -25,6 +25,12 @@
 
 #include "backends/mixer/mixer.h"
 
+#include <setjmp.h>
+
+// Set by the audio process while it runs: where OSystem::fatalError() jumps
+// back to when an error() happens inside that process. See there.
+extern jmp_buf *g_amigaAudioFatalJmp;
+
 /*
  * Paula via audio.device, no AHI. Mono mix, the same 8 bit buffer plays on
  * one left and one right channel. Two chip RAM buffers queued per channel.
