@@ -121,8 +121,12 @@ AmigaAGAMixerManager::~AmigaAGAMixerManager() {
 void AmigaAGAMixerManager::init() {
 	const ULONG clock = (GfxBase && (GfxBase->DisplayFlags & PAL)) ? kPalClock : kNtscClock;
 	ULONG period = clock / _outputRate;
-	if (period < 124)
-		period = 124;	// Paula DMA limit (~28.6 kHz)
+	if (period < 124) {
+		// Paula DMA limit (~28.6 kHz). The mixer has to render at that rate
+		// too, or output_rate=44100 plays at two thirds of the speed.
+		period = 124;
+		_outputRate = clock / period;
+	}
 	if (period > 65535)
 		period = 65535;
 	_period = (uint16)period;
