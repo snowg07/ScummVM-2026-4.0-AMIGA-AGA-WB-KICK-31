@@ -253,6 +253,17 @@ void amigaAGATrace(const char *format, ...) {
 	}
 }
 
+// libnix calls this in its file functions and by itself ends the program on
+// Ctrl-C, without our shutdown: the screen stayed open and the audio process
+// went on in unloaded code (a crash at the next start). With the screen open
+// Ctrl-C is left for AmigaAGAEventSource, which makes a normal quit of it.
+extern "C" void __chkabort(void) {
+	if (g_amigaAGASystem && g_amigaAGASystem->getGraphicsManager())
+		return;
+	if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)
+		exit(20);
+}
+
 OSystem_AmigaAGA::OSystem_AmigaAGA() {
 	g_amigaAGASystem = this;
 	_fsFactory = new AmigaOS3FilesystemFactory();
