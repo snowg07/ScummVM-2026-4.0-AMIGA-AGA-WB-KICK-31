@@ -222,6 +222,14 @@ void AmigaAGAMixerManager::runAudioProcess() {
 	Signal(mainTask, ack);
 
 	const ULONG ctrl = 1UL << _ctrlSignal;
+
+	// an error() inside mixCallback() comes back here, see fatalError():
+	// stop the sound and wait for the main task's quit command
+	jmp_buf fatal;
+	if (setjmp(fatal))
+		stopPlayback();
+	g_amigaAudioFatalJmp = &fatal;
+
 	for (;;) {
 		const ULONG received = Wait(_signalMask | ctrl);
 
@@ -241,6 +249,7 @@ void AmigaAGAMixerManager::runAudioProcess() {
 			refill();
 	}
 
+	g_amigaAudioFatalJmp = nullptr;
 	stopPlayback();
 	closeAudio();
 	FreeSignal(_ctrlSignal);
